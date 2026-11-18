@@ -773,8 +773,11 @@ function occurrenceDate(rule, year, month){
   var d = Math.min(rule.day, daysInMonth(year, month));
   return year+'-'+pad2(month)+'-'+pad2(d);
 }
+function ruleStartIso(rule){
+  return rule.effectiveFrom && rule.effectiveFrom > rule.startDate ? rule.effectiveFrom : (rule.startDate || todayStr());
+}
 function ruleOccurrencesUpTo(rule, cutoffIso){
-  var startIso = rule.effectiveFrom && rule.effectiveFrom > rule.startDate ? rule.effectiveFrom : (rule.startDate || todayStr());
+  var startIso = ruleStartIso(rule);
   var y = parseInt(startIso.slice(0,4),10), m = parseInt(startIso.slice(5,7),10);
   var out = [], guard = 0;
   while(guard++ < 1200){
@@ -786,7 +789,7 @@ function ruleOccurrencesUpTo(rule, cutoffIso){
   return out;
 }
 function nextRuleOccurrence(rule, afterIso){
-  var startIso = rule.effectiveFrom && rule.effectiveFrom > rule.startDate ? rule.effectiveFrom : (rule.startDate || todayStr());
+  var startIso = ruleStartIso(rule);
   var y = parseInt(startIso.slice(0,4),10), m = parseInt(startIso.slice(5,7),10);
   var guard = 0;
   while(guard++ < 1200){
@@ -810,9 +813,56 @@ function recurringCovered(rule, date){
     return t.id===prefix || t.id.indexOf(prefix+'-')===0 || (t.recurringId===rule.id && (t.recurringMonth || t.date.slice(0,7))===period);
   }) || Object.keys(tombs('transactions')).some(function(id){return id===prefix || id.indexOf(prefix+'-')===0;});
 }
+/* Au démarrage, quand la synchro est configurée, on attend d'avoir reçu les
+   règles à jour avant de générer des échéances : un appareil resté plusieurs
+   semaines sans s'ouvrir les créerait sinon d'après une ancienne version de
+   ses règles (mauvais jour, mauvais montant), et ces échéances toutes neuves
+   l'emporteraient ensuite sur les bonnes à la fusion. */
+var recurringHold = false;
+
+/* Une échéance générée automatiquement, jamais retouchée à la main, et créée
+   APRÈS la dernière version de sa règle doit correspondre à cette règle. Si ce
+   n'est pas le cas, elle vient d'un appareil qui avait une copie périmée de la
+   règle : on la recale (date, montant, compte…). Une échéance qui tombe dans
+   le futur reste enregistrée à sa vraie date et ne compte qu'à partir de là.
+   Les échéances antérieures à une modification de la règle ne bougent pas. */
+function untouchedOccurrence(t){
+  var created = Date.parse(t.createdAt||'');
+  return isFinite(created) && Math.abs((t.updatedAt||0)-created) < 2000;
+}
+function repairRecurringOccurrences(){
+  var rules = Object.create(null), changed = false, drop = [];
+  (state.recurring||[]).forEach(function(r){ rules[r.id] = r; });
+  state.transactions.forEach(function(t){
+    var rule = t.recurringId && rules[t.recurringId];
+    if(!rule || !untouchedOccurrence(t)) return;
+    if(!state.accounts.some(function(a){ return a.id===rule.accountId; })) return;
+    if(Date.parse(t.createdAt) <= (rule.updatedAt||0)) return;      /* historique d'avant la modification */
+    if(rule.effectiveFrom && t.date < rule.effectiveFrom) return;   /* payée sous l'ancien échéancier */
+    var month = t.recurringMonth || t.date.slice(0,7);
+    var expected = occurrenceDate(rule, Number(month.slice(0,4)), Number(month.slice(5,7)));
+    if(!rule.active || expected < ruleStartIso(rule)){ drop.push(t.id); return; }
+    var want = {date:expected, accountId:rule.accountId, type:rule.type, amount:rule.amount,
+                category:rule.category, note:rule.note||'', recurringMonth:month};
+    var differs = Object.keys(want).some(function(k){ return t[k]!==want[k]; });
+    if(!differs) return;
+    Object.assign(t, want);
+    var at = now();
+    t.createdAt = new Date(at).toISOString();   /* reste « générée, non retouchée » */
+    t.updatedAt = at;
+    changed = true;
+  });
+  if(drop.length){
+    drop.forEach(function(id){ markDeleted('transactions', id); });
+    state.transactions = state.transactions.filter(function(t){ return drop.indexOf(t.id)===-1; });
+    changed = true;
+  }
+  return changed;
+}
 function materializeRecurring(){
+  if(recurringHold) return false;
   var today = todayStr();
-  var created = false;
+  var created = repairRecurringOccurrences();
   (state.recurring||[]).forEach(function(rule){
     if(!rule.active || !state.accounts.some(function(a){return a.id===rule.accountId;})) return;
     ruleOccurrencesUpTo(rule, today).forEach(function(occDate){
@@ -2720,6 +2770,7 @@ function syncNow(manual, attempt){
   if(sync.status==='syncing'){ sync.dirty = true; return Promise.resolve(false); }
   if(!navigator.onLine){
     setSyncStatus('offline', "Hors ligne. Tes saisies partiront dès le retour du réseau.");
+    if(recurringHold){ recurringHold = false; if(materializeRecurring()) refreshAfterSync(); }
     return Promise.resolve(false);
   }
   var hadLocalChanges = sync.dirty;
@@ -2730,6 +2781,8 @@ function syncNow(manual, attempt){
     var payload, text;
     if(remote.missing){
       /* premier envoi : le fichier n'existe pas encore dans le dépôt */
+      recurringHold = false;
+      if(materializeRecurring()) refreshAfterSync();
       payload = dataPayload();
       text = JSON.stringify(payload, null, 2);
       return ghWriteData(text, null).then(function(newSha){ return {sha:newSha, pushed:true}; });
@@ -2737,6 +2790,7 @@ function syncNow(manual, attempt){
     var remoteSig = signature(remote.data || {});
     mergeRemoteIntoState(remote.data);
     normalizeState();
+    recurringHold = false;
     materializeRecurring();
     persist({noSync:true});
     refreshAfterSync();
@@ -2763,6 +2817,11 @@ function syncNow(manual, attempt){
   }).catch(function(err){
     sync.dirty = hadLocalChanges || sync.dirty;
     saveSyncSettings();
+    /* la synchro a échoué : on génère quand même les échéances avec les règles locales */
+    if(recurringHold && !(err && err.conflict && attempt < 3)){
+      recurringHold = false;
+      if(materializeRecurring()) refreshAfterSync();
+    }
     if(err && err.conflict && attempt < 3){
       /* Le fichier a bougé entre la lecture et l'écriture : on refusionne.
          Il faut relâcher le verrou avant de repartir, sinon le tour suivant
@@ -3312,6 +3371,7 @@ loadSyncSettings();
 loadUiPrefs();
 applyTheme();
 loadState();
+recurringHold = syncConfigured() && navigator.onLine;
 materializeRecurring();
 prunePhotos();
 document.getElementById('page-title').textContent = pageTitle(state.page);

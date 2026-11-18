@@ -132,6 +132,41 @@ test('a shared number alone does not mark another licence’s Pop as owned',()=>
  assert.equal(c.suggestionOwned({number:'1362',name:'Ariel',series:'The Little Mermaid Live Action'}),false);
  assert.equal(c.suggestionOwned({number:'',name:'deadpool',series:''}),true);
 });
+test('a device with an outdated copy of a rule cannot debit it early: occurrences are realigned on the current rule',()=>{
+ const c=setup();const D=Date.parse;
+ const rule=(day,start,upd,extra={})=>({id:'r',accountId:'a',type:'expense',amount:541.04,day,startDate:start,category:'Charges',note:'Virement',active:true,updatedAt:upd,...extra});
+ const occ=(month,date,created,extra={})=>({id:'rec_r_'+month,accountId:'a',type:'expense',amount:541.04,category:'Charges',note:'Virement',date,recurringId:'r',recurringMonth:month,createdAt:new Date(created).toISOString(),updatedAt:created,...extra});
+ // shared file: rule moved to the 30th on 2026-09-21; September and an earlier legit occurrence
+ const remote={app:'grand-livre',accounts:[account('a',1000),account('b',500)],recurring:[rule(30,'2026-08-01',D('2026-09-21T08:00:00Z'),{effectiveFrom:'2026-09-21'})],
+  transactions:[occ('2026-08','2026-08-01',D('2026-08-01T08:00:00Z')),occ('2026-09','2026-09-01',D('2026-09-01T08:00:00Z'))],charges:[],pops:[],tombstones:{}};
+ // stale device (rule still "on the 1st") opened on 2026-09-22: generated the September... already covered; the clock in setup is 2026-09-22
+ c.state.recurring=[rule(1,'2026-08-01',D('2026-08-01T07:00:00Z'))];
+ c.state.transactions=[occ('2026-09','2026-09-01',D('2026-09-01T08:00:00Z'))];
+ c.recurringHold=true;assert.equal(c.materializeRecurring(),false,'held until the first sync');
+ c.recurringHold=false;
+ // what happened to Simon: stale device generated October/November on the 1st/2nd after the rule had changed
+ c.state.transactions.push(occ('2026-10','2026-10-01',D('2026-09-22T09:00:00Z')));
+ c.mergeRemoteIntoState(JSON.parse(JSON.stringify(remote)));
+ c.materializeRecurring();
+ const byId=Object.fromEntries(c.state.transactions.map(t=>[t.id,t]));
+ assert.equal(byId['rec_r_2026-08'].date,'2026-08-01','history before the change is kept');
+ assert.equal(byId['rec_r_2026-09'].date,'2026-09-01','paid under the old schedule, before effectiveFrom: kept');
+ assert.equal(byId['rec_r_2026-10'].date,'2026-10-30','stale early debit moved to its real date');
+ assert.ok(c.untouchedOccurrence(byId['rec_r_2026-10']));
+ assert.equal(c.accountBalance(c.state.accounts[0]),-82.08,'the future October debit no longer counts today');
+ assert.equal(c.materializeRecurring(),false,'stable: nothing more to repair or create');
+});
+test('repair leaves hand-edited occurrences alone and drops stale ones of a paused rule',()=>{
+ const c=setup();const D=Date.parse;
+ c.state.recurring=[{id:'r',accountId:'a',type:'expense',amount:50,day:30,startDate:'2026-08-01',category:'X',active:true,updatedAt:D('2026-09-10T00:00:00Z'),effectiveFrom:'2026-09-10'},
+                    {id:'p',accountId:'a',type:'expense',amount:20,day:2,startDate:'2026-08-01',category:'Y',active:false,updatedAt:D('2026-09-10T00:00:00Z')}];
+ c.state.transactions=[
+  {id:'rec_r_2026-09',accountId:'a',type:'expense',amount:55,category:'X',date:'2026-09-15',recurringId:'r',recurringMonth:'2026-09',createdAt:'2026-09-12T00:00:00.000Z',updatedAt:D('2026-09-13T00:00:00Z')},
+  {id:'rec_p_2026-09',accountId:'a',type:'expense',amount:20,category:'Y',date:'2026-09-02',recurringId:'p',recurringMonth:'2026-09',createdAt:'2026-09-12T00:00:00.000Z',updatedAt:D('2026-09-12T00:00:00Z')}];
+ c.materializeRecurring();
+ const t=c.state.transactions.find(x=>x.id==='rec_r_2026-09');assert.equal(t.date,'2026-09-15');assert.equal(t.amount,55);
+ assert.equal(c.state.transactions.some(x=>x.id==='rec_p_2026-09'),false);assert.ok(c.state.tombstones.transactions['rec_p_2026-09']);
+});
 test('eBay relay parses listings, filters other numbers and enforces its allowed origin',async()=>{
  const relay=await import('./relay/ebay-relay.mjs');
  assert.deepEqual(relay.parseListing('Funko Pop! Marvel Spider-Man #1362 Vinyl Figure NEW','1362'),{number:'1362',name:'Marvel Spider-Man'});
