@@ -3242,6 +3242,14 @@ function applyTheme(){
   button.textContent = state.theme==='dark' ? '☀ Thème clair' : '☾ Thème sombre';
   button.setAttribute('aria-label', state.theme==='dark' ? 'Activer le thème clair' : 'Activer le thème sombre');
 }
+/* Safari (iPhone) ne recolore pas toujours les cases déjà affichées quand le
+   thème change : elles gardaient les couleurs sombres sur un fond clair. On
+   redessine donc la page ouverte, en gardant la position de défilement. */
+function repaintAfterTheme(){
+  var y = window.scrollY || 0;
+  renderPageShell();
+  try{ window.scrollTo(0, y); }catch(err){}
+}
 /* ---------- thème de Noël ----------
    Neige qui tombe, guirlande lumineuse sous l'en-tête et touches rouge et or.
    Automatique du 1er décembre au 6 janvier ; réglable dans Réglages.
@@ -3831,7 +3839,7 @@ function focusFormSlot(slotId, fieldId){
 }
 function handleAction(btn, act){
   if(act==='toggle-menu'){ setMenuOpen(!menuOpen()); }
-  else if(act==='toggle-theme'){ state.theme = state.theme==='dark' ? 'light' : 'dark'; applyTheme(); saveUiPrefs(); }
+  else if(act==='toggle-theme'){ state.theme = state.theme==='dark' ? 'light' : 'dark'; applyTheme(); saveUiPrefs(); repaintAfterTheme(); }
   else if(act==='nav'){ navigateTo(btn.getAttribute('data-page')); }
   /* Le bouton d'en-tête ouvre toujours un formulaire vierge, même si un autre
      était ouvert ou en cours de modification : on le ferme avec « Annuler ». */
@@ -3957,6 +3965,7 @@ document.addEventListener('change', function(e){
     saveUiPrefs();
     applyFestive();
     renderNav();
+    repaintAfterTheme();
     showToast(festiveActive() ? 'Joyeuses fêtes ! 🎄' : 'Thème de Noël rangé jusqu’à l’an prochain.');
   }
   if(e.target.matches && e.target.matches('select[data-classify]') && e.target.value){
