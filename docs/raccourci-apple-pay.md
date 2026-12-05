@@ -31,6 +31,14 @@ Clique sur **Generate token** et copie-le. Ce jeton n'ouvre que `grand-livre-dat
 
 Dans Grand Livre, **Réglages → Paiements Apple Pay**, note la ligne « Boîte de réception ». Avec les réglages habituels, c'est `apple-pay-inbox`, à la racine de `grand-livre-data`.
 
+### 4. (Facultatif) Une deuxième carte, par exemple une carte restaurant Pluxee
+
+1. Dans Grand Livre, crée un compte pour cette carte (par exemple `Pluxee`) avec son solde actuel. **Ne coche pas** « Compte par défaut des paiements Apple Pay » : le compte par défaut reste ton compte courant.
+2. Dans le champ **Carte Apple Pay de ce compte**, écris le nom de la carte tel qu'il apparaît dans Wallet (par exemple `Pluxee`). La comparaison ignore les majuscules et les accents ; `Pluxee` reconnaît aussi « Carte Pluxee ».
+3. Dans l'automatisation ci-dessous, à l'étape **Lorsque je touche**, coche **aussi** cette carte. Une seule automatisation suffit pour les deux cartes.
+
+Les paiements dont la carte correspond à un compte vont sur ce compte ; les autres vont sur le compte par défaut. Chaque dépense Apple Pay affiche sa carte (« Apple Pay · Pluxee ») : au premier paiement, vérifie qu'elle est sur le bon compte.
+
 ---
 
 ## Créer l'automatisation

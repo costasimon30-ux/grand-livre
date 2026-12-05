@@ -591,12 +591,13 @@ function validatePayload(input, checkReferences){
   var accounts=new Set(data.accounts.map(function(a){return a.id;}));
   data.accounts.forEach(function(a){
     if(a.applePay!==undefined && typeof a.applePay!=='boolean') fail('compte Apple Pay incorrect.');
+    if(a.applePayCard!==undefined && !text(a.applePayCard)) fail('carte Apple Pay incorrecte.');
     if(!text(a.name)||!a.name.trim()||!text(a.type)||!money(a.initialBalance,false)) fail('compte ou solde incorrect.');
     if(a.color===undefined) a.color=PALETTE[0];
     if(typeof a.color!=='string'||!/^#[0-9a-f]{6}$/i.test(a.color)) fail('couleur de compte incorrecte.');
   });
   data.transactions.forEach(function(t){
-    if((t.source!==undefined && t.source!=='applepay') || (t.merchant!==undefined && !text(t.merchant))) fail('origine de transaction incorrecte.');
+    if((t.source!==undefined && t.source!=='applepay') || (t.merchant!==undefined && !text(t.merchant)) || (t.card!==undefined && !text(t.card))) fail('origine de transaction incorrecte.');
     if(!['income','expense','transfer'].includes(t.type)||!id(t.accountId)||!money(t.amount,true)||!validDate(t.date)||!text(t.category)||(t.note!==undefined&&!text(t.note))) fail('transaction incorrecte.');
     if(t.recurringId!==undefined&&!id(t.recurringId)) fail('récurrence de transaction incorrecte.');
     if(t.recurringMonth!==undefined&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(t.recurringMonth)) fail('période incorrecte.');
@@ -790,6 +791,22 @@ function applePayAccount(){
   flagged.sort(function(a,b){ return (b.updatedAt||0)-(a.updatedAt||0); });
   return flagged[0] || null;
 }
+/* Un compte peut aussi porter le nom d'une carte Apple Pay (« Pluxee ») : les
+   paiements faits avec cette carte y vont. Comparaison sans majuscules ni
+   accents, et partielle : « pluxee » reconnaît « Carte Pluxee ». Si plusieurs
+   comptes correspondent, le nom le plus précis l'emporte. */
+function accountForCard(card){
+  var key = merchantKey(card||''), best = null;
+  if(!key) return null;
+  state.accounts.forEach(function(a){
+    var label = merchantKey(a.applePayCard||'');
+    if(!label || (' '+key+' ').indexOf(' '+label+' ')===-1) return;
+    if(!best || label.length > merchantKey(best.applePayCard).length) best = a;
+  });
+  return best;
+}
+/* Le compte qui reçoit un paiement : celui de sa carte, sinon le compte par défaut. */
+function accountForPayment(card){ return accountForCard(card) || applePayAccount(); }
 function setApplePayAccount(id, on){
   state.accounts.forEach(function(a){
     var want = on && a.id===id;
@@ -822,14 +839,17 @@ function addApplePayPayment(p){
   if(!Number.isFinite(amount) || amount<=0 || !Number.isSafeInteger(cents(amount)) || !validDate(p.date)) return 'invalid';
   amount = cents(amount)/100;
   if(state.transactions.some(function(t){ return t.id===p.id; }) || tombs('transactions')[p.id]) return 'duplicate';
-  var acc = applePayAccount();
+  var card = String(p.card||'').replace(/\s+/g,' ').trim().slice(0,60);
+  var acc = accountForPayment(card);
   if(!acc) return 'no-account';
   var merchant = String(p.merchant||'').replace(/\s+/g,' ').trim().slice(0,120) || 'Paiement Apple Pay';
-  state.transactions.push(stamp({
+  var tx = {
     id:p.id, accountId:acc.id, type:'expense', amount:amount, date:p.date,
     category: rememberedCategory(merchant) || UNSORTED,
     note:merchant, merchant:merchant, source:'applepay', createdAt:new Date().toISOString()
-  }));
+  };
+  if(card) tx.card = card;
+  state.transactions.push(stamp(tx));
   state.transactions.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); });
   return 'added';
 }
@@ -864,7 +884,7 @@ function classifySelectHTML(tx){
     cats.map(function(c){ return '<option value="'+escapeHtml(c)+'">'+escapeHtml(c)+'</option>'; }).join('')+
   '</select>';
 }
-function applePayBadge(tx){ return isApplePay(tx) ? '<span class="pay-badge" title="Arrivé automatiquement depuis l’iPhone">Apple Pay</span>' : ''; }
+function applePayBadge(tx){ return isApplePay(tx) ? '<span class="pay-badge" title="Arrivé automatiquement depuis l’iPhone">Apple Pay'+(tx.card ? ' · '+escapeHtml(tx.card) : '')+'</span>' : ''; }
 
 /* ---------- boîte de réception Apple Pay ----------
    Le raccourci de l'iPhone dépose chaque paiement dans un petit fichier JSON
@@ -930,7 +950,8 @@ function parseInboxEntry(name, text){
   return {
     id:id,
     amount:parseInboxAmount(data.montant!==undefined ? data.montant : data.amount),
-    merchant:String(data.commercant || data.commerçant || data.merchant || '').slice(0,120),
+    merchant:String(data.commercant || data.commerçant || data.merchant || data.nom || '').slice(0,120),
+    card:String(data.carte || data.card || '').slice(0,60),
     date:date
   };
 }
@@ -1046,7 +1067,10 @@ function renderInboxStatus(){
   var el = document.getElementById('inbox-status');
   if(!el) return;
   var acc = applePayAccount(), lines = [];
-  lines.push('<li>Compte qui reçoit les paiements : <strong>'+(acc ? escapeHtml(acc.name) : 'aucun')+'</strong>'+(acc ? '' : ' — à choisir dans Comptes')+'</li>');
+  lines.push('<li>Compte par défaut : <strong>'+(acc ? escapeHtml(acc.name) : 'aucun')+'</strong>'+(acc ? '' : ' — à choisir dans Comptes')+'</li>');
+  state.accounts.filter(function(a){ return a.applePayCard; }).forEach(function(a){
+    lines.push('<li>Carte « '+escapeHtml(a.applePayCard)+' » → <strong>'+escapeHtml(a.name)+'</strong></li>');
+  });
   lines.push('<li>Boîte de réception : '+escapeHtml(sync.repo || 'dépôt de données')+' / '+escapeHtml(inboxPath())+'/</li>');
   if(inbox.checkedAt) lines.push('<li>Dernière vérification : '+escapeHtml(fullTime(inbox.checkedAt))+(inbox.added ? ' · '+inbox.added+' ajouté'+(inbox.added>1?'s':'') : '')+'</li>');
   if(inbox.deletes.length) lines.push('<li>'+inbox.deletes.length+' paiement'+(inbox.deletes.length>1?'s':'')+' enregistré'+(inbox.deletes.length>1?'s':'')+', retrait de la boîte à la prochaine synchro</li>');
@@ -1697,8 +1721,11 @@ function renderAccountForm(){
           return '<label class="swatch'+(pcol===color?' selected':'')+'" style="background:'+pcol+'"><input type="radio" name="color" value="'+pcol+'"'+(pcol===color?' checked':'')+'></label>';
         }).join('')+'</div></div>'+
       '</div>'+
-      '<label class="check-row"><input type="checkbox" name="applePay"'+(editing&&editing.applePay?' checked':'')+'> Reçoit les paiements Apple Pay faits avec l’iPhone</label>'+
-      '<p class="faint small" style="margin:-4px 0 14px;">Un seul compte peut les recevoir : cocher ici le retire de l’autre.</p>'+
+      '<label class="check-row"><input type="checkbox" name="applePay"'+(editing&&editing.applePay?' checked':'')+'> Compte par défaut des paiements Apple Pay</label>'+
+      '<p class="faint small" style="margin:-4px 0 14px;">Un seul compte par défaut : cocher ici le retire de l’autre. Il reçoit tout paiement dont la carte n’est rattachée à aucun compte.</p>'+
+      '<div class="field"><label for="af-card">Carte Apple Pay de ce compte (facultatif)</label>'+
+        '<input id="af-card" type="text" name="applePayCard" maxlength="40" autocomplete="off" value="'+escapeHtml(editing&&editing.applePayCard||'')+'" placeholder="Ex. Pluxee">'+
+        '<span class="faint small">Le nom de la carte tel qu’il apparaît dans Wallet. Les paiements faits avec elle arrivent sur ce compte.</span></div>'+
       '<div class="form-actions">'+
         '<button type="submit" class="btn btn-primary">'+(editing?'Enregistrer':'Ajouter le compte')+'</button>'+
         '<button type="button" class="btn btn-ghost" data-act="toggle-account-form">Annuler</button>'+
@@ -1717,7 +1744,7 @@ function renderAccountsGrid(){
         '<button class="icon-btn" data-act="edit-account" data-id="'+a.id+'">'+icon('edit')+'</button>'+
         '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="del-account" title="Supprime aussi les opérations, virements liés et récurrences du compte" data-id="'+a.id+'">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
       '</div>'+
-      '<div class="acc-type">'+escapeHtml(a.type)+(a.applePay && applePayAccount()===a ? ' · <span class="pay-badge">Apple Pay</span>' : '')+'</div>'+
+      '<div class="acc-type">'+escapeHtml(a.type)+(a.applePay && applePayAccount()===a ? ' · <span class="pay-badge">Apple Pay par défaut</span>' : '')+(a.applePayCard ? ' · <span class="pay-badge">Carte '+escapeHtml(a.applePayCard)+'</span>' : '')+'</div>'+
       '<div class="acc-name">'+escapeHtml(a.name)+'</div>'+
       '<div class="acc-balance mono">'+fmtMoney(accountBalance(a))+'</div>'+
       '<div class="acc-meta">'+count+' opération'+(count!==1?'s':'')+'</div>'+
@@ -3758,9 +3785,12 @@ document.addEventListener('submit', function(e){
     if(!data.name || !Number.isFinite(data.initialBalance) || !Number.isSafeInteger(cents(data.initialBalance))) return;
     var editId = form.getAttribute('data-edit-id');
     var wantsApplePay = fd.get('applePay')==='on';
+    var cardLabel = String(fd.get('applePayCard')||'').replace(/\s+/g,' ').trim().slice(0,40);
+    if(cardLabel) data.applePayCard = cardLabel;
     if(editId){
       var current = state.accounts.find(function(a){ return a.id===editId; });
       if(current && (!!current.applePay!==wantsApplePay || wantsApplePay)) setApplePayAccount(editId, wantsApplePay);
+      if(current && !cardLabel) delete current.applePayCard;
       updateAccount(editId, data);
     } else {
       createAccount(data);
