@@ -322,6 +322,60 @@
     *,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important;}
     ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;}
   }
+
+  /* ================= Relief et mouvement =================
+     Couche posée par-dessus le style de base : coins arrondis, ombres douces,
+     reflet en haut des cases, touches de couleur, et un peu de mouvement à
+     l'arrivée sur un onglet. « Réduire les animations » coupe tout le mouvement
+     (règle prefers-reduced-motion plus haut). */
+  :root{
+    --radius:14px; --radius-sm:10px;
+    --edge:rgba(255,255,255,.07);
+    --sheen:rgba(255,255,255,.035);
+    --shadow-1:inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.35), 0 10px 28px -12px rgba(0,0,0,.65);
+    --shadow-2:inset 0 1px 0 rgba(255,255,255,.07), 0 2px 6px rgba(0,0,0,.35), 0 18px 40px -14px rgba(0,0,0,.75);
+    --press:inset 0 2px 6px rgba(0,0,0,.35);
+  }
+  :root[data-theme="light"]{
+    --edge:rgba(20,24,22,.09);
+    --sheen:rgba(255,255,255,.7);
+    --shadow-1:inset 0 1px 0 rgba(255,255,255,.9), 0 1px 2px rgba(20,24,22,.06), 0 10px 24px -12px rgba(20,24,22,.22);
+    --shadow-2:inset 0 1px 0 rgba(255,255,255,.95), 0 2px 6px rgba(20,24,22,.08), 0 18px 36px -14px rgba(20,24,22,.3);
+    --press:inset 0 2px 5px rgba(20,24,22,.12);
+  }
+  .card{border-color:var(--edge);border-radius:var(--radius);box-shadow:var(--shadow-1);background-image:linear-gradient(180deg,var(--sheen),transparent 70%);}
+  #tx-table-card,.charges-card,.rec-group,.pop-card{overflow:hidden;}
+  .hero{background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--forest) 16%,transparent),transparent 58%),linear-gradient(160deg,var(--bg-sunken),var(--bg-raised));box-shadow:var(--shadow-2);}
+  .stat-tile.income{background-image:linear-gradient(120deg,color-mix(in srgb,var(--forest) 12%,transparent),transparent 65%);}
+  .stat-tile.expense{background-image:linear-gradient(120deg,color-mix(in srgb,var(--clay) 12%,transparent),transparent 65%);}
+  .account-card{border-top-width:3px;}
+  .btn,.icon-btn,.head-btn{border-radius:var(--radius-sm);}
+  .btn{transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease,box-shadow 160ms ease,transform 120ms ease;}
+  .btn-primary{box-shadow:0 1px 2px rgba(0,0,0,.25),0 6px 16px -8px rgba(0,0,0,.6);}
+  :root:not([data-theme="light"]) .btn-primary{background:linear-gradient(180deg,#464C55,#383D44);}
+  .btn:not(:disabled):active,.icon-btn:active,.head-btn:active,.pop-suggest:active{transform:scale(.97);box-shadow:var(--press);}
+  .field input,.field select,.field textarea,.charge-row input,.charge-row select,.filters input,.filters select,.classify{border-radius:var(--radius-sm);}
+  .cat-chip,.pay-badge,.type-opt span{border-radius:6px;}
+  .nav-menu{border-radius:16px;border-color:var(--edge);box-shadow:var(--shadow-2);}
+  .nav-btn{border-radius:10px;}
+  .modal-card{border-radius:18px;box-shadow:var(--shadow-2);}
+  .toast{border-radius:12px;box-shadow:var(--shadow-2);}
+  .bar-track{height:5px;border-radius:5px;}
+  .bar-fill{border-radius:5px;}
+  .swatch{border-radius:8px;}
+  @media(hover:hover){
+    .account-card,.pop-card,.pop-suggest,.stat-tile{transition:transform 180ms ease,box-shadow 180ms ease;}
+    .account-card:hover,.pop-card:hover,.pop-suggest:hover,.stat-tile:hover{transform:translateY(-2px);box-shadow:var(--shadow-2);}
+    .btn-primary:not(:disabled):hover{box-shadow:0 2px 4px rgba(0,0,0,.25),0 10px 22px -8px rgba(0,0,0,.65);}
+  }
+  /* arrivée sur un onglet : les cases montent en cascade, les barres se remplissent */
+  @keyframes rise{from{opacity:0;transform:translateY(10px);}}
+  @keyframes grow{from{transform:scaleX(0);}}
+  .content.enter>*{animation:rise 420ms cubic-bezier(.2,.8,.2,1) both;}
+  .content.enter>*:nth-child(2){animation-delay:45ms;} .content.enter>*:nth-child(3){animation-delay:90ms;}
+  .content.enter>*:nth-child(4){animation-delay:135ms;} .content.enter>*:nth-child(5){animation-delay:180ms;}
+  .content.enter>*:nth-child(6){animation-delay:225ms;} .content.enter>*:nth-child(n+7){animation-delay:270ms;}
+  .content.enter .bar-fill{transform-origin:left;animation:grow 700ms cubic-bezier(.2,.8,.2,1) 200ms both;}
 </style>
 </head>
 <body>
@@ -1395,7 +1449,32 @@ function navigateTo(page){
   saveUiPrefs();   /* l'app rouvrira sur cet onglet */
   document.getElementById('page-title').textContent = pageTitle(page);
   renderNav();
+  markPageEntrance();
   renderPageShell();
+}
+/* Les cases n'arrivent en cascade qu'en changeant d'onglet (ou à l'ouverture),
+   pas à chaque petite mise à jour de la page. */
+var entranceTimer = null;
+function markPageEntrance(){
+  var c = document.getElementById('content');
+  if(!c || !c.classList) return;
+  c.classList.remove('enter');
+  void c.offsetWidth;
+  c.classList.add('enter');
+  clearTimeout(entranceTimer);
+  entranceTimer = setTimeout(function(){ c.classList.remove('enter'); }, 1100);
+}
+/* Le solde défile jusqu'à sa valeur, en suivant la même mise en forme. */
+function countUp(el, value){
+  if(!el || !window.requestAnimationFrame || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  var start = null, duration = 700;
+  function frame(ts){
+    if(start===null) start = ts;
+    var t = Math.min(1, (ts-start)/duration), eased = 1-Math.pow(1-t, 3);
+    el.textContent = fmtMoney(Math.round(value*eased*100)/100);
+    if(t<1) window.requestAnimationFrame(frame); else el.textContent = fmtMoney(value);
+  }
+  window.requestAnimationFrame(frame);
 }
 
 function renderPageShell(){
@@ -1443,7 +1522,7 @@ function renderDashboard(){
   var html = '';
   html += '<div class="card hero">'+
       '<div class="hero-label">Solde total</div>'+
-      '<div class="hero-value mono">'+fmtMoney(totalBalance())+'</div>'+
+      '<div class="hero-value mono" id="hero-total">'+fmtMoney(totalBalance())+'</div>'+
       '<div class="hero-accounts">'+state.accounts.map(function(a){
         return '<div class="acc-pill"><span class="dot" style="background:'+a.color+'"></span>'+escapeHtml(a.name)+'&nbsp;<span class="mono">'+fmtMoney(accountBalance(a))+'</span></div>';
       }).join('')+'</div>'+
@@ -1489,6 +1568,7 @@ function renderDashboard(){
   '</div>';
 
   c.innerHTML = html;
+  if(c.classList && c.classList.contains('enter')) countUp(document.getElementById('hero-total'), totalBalance());
 }
 
 /* ---------- recurring ---------- */
@@ -3911,6 +3991,7 @@ materializeRecurring();
 prunePhotos();
 document.getElementById('page-title').textContent = pageTitle(state.page);
 renderNav();
+markPageEntrance();
 renderPageShell();
 renderBackupBanner();
 updateOfflineBadge();
