@@ -2470,34 +2470,9 @@ function fullTime(iso){
   }catch(e){ return ''; }
 }
 
-/* ---------- app iOS (Capacitor) ----------
-   La même page tourne dans le navigateur et dans l'app iOS. Dans l'app, les
-   fonctions du téléphone passent par les modules Capacitor. */
-function isNativeApp(){
-  return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-}
-function nativePlugin(name){
-  return (isNativeApp() && window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || null;
-}
-
 /* ---------- téléchargements ----------
-   Renvoie une promesse : vrai si le fichier est parti. Dans l'app iOS, un lien
-   de téléchargement ne fait rien : on écrit le fichier puis on ouvre la feuille
-   de partage (Enregistrer dans Fichiers, AirDrop, e-mail…). */
+   Renvoie une promesse : vrai si le téléchargement a été lancé. */
 function downloadFile(filename, text, mime){
-  var fs = nativePlugin('Filesystem'), share = nativePlugin('Share');
-  if(fs && share){
-    return fs.writeFile({path:filename, data:text, directory:'CACHE', encoding:'utf8'}).then(function(res){
-      return share.share({title:filename, files:[res.uri]});
-    }).then(function(){ return true; }, function(err){
-      /* fermer la feuille de partage sans rien choisir n'est pas une erreur */
-      if(!/cancel/i.test((err && err.message) || '')) showToast('Échec de l’export : '+((err&&err.message)||'erreur inconnue'), true);
-      return false;
-    });
-  }
-  return Promise.resolve(downloadFileInBrowser(filename, text, mime));
-}
-function downloadFileInBrowser(filename, text, mime){
   try{
     var blob = new Blob([text], {type: mime||'application/octet-stream'});
     var url = URL.createObjectURL(blob);
@@ -2505,10 +2480,10 @@ function downloadFileInBrowser(filename, text, mime){
     a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
-    return true;
+    return Promise.resolve(true);
   } catch(err){
     showToast("Échec du téléchargement : "+((err&&err.message)||'erreur inconnue'), true);
-    return false;
+    return Promise.resolve(false);
   }
 }
 function exportCSV(){
@@ -2669,9 +2644,6 @@ function applyTheme(){
   var button = document.getElementById('theme-toggle');
   button.textContent = state.theme==='dark' ? '☀ Thème clair' : '☾ Thème sombre';
   button.setAttribute('aria-label', state.theme==='dark' ? 'Activer le thème clair' : 'Activer le thème sombre');
-  /* dans l'app iOS, l'heure et la batterie restent lisibles sur le fond du thème */
-  var statusBar = nativePlugin('StatusBar');
-  if(statusBar) statusBar.setStyle({style: state.theme==='dark' ? 'DARK' : 'LIGHT'}).catch(function(){});
 }
 function saveUiPrefs(){
   try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page})); }catch(err){}
@@ -3384,9 +3356,7 @@ playSessionEntrance();
 if(syncConfigured()) syncNow();
 
 /* ---------- service worker ---------- */
-/* Dans l'app iOS, les fichiers sont déjà sur le téléphone : pas besoin de
-   service worker (et iOS ne les accepte pas pour une app). */
-if('serviceWorker' in navigator && !isNativeApp()){
+if('serviceWorker' in navigator){
   window.addEventListener('load', function(){
     /* updateViaCache 'none' : le navigateur revérifie sw.js à chaque ouverture,
        sans passer par son propre cache HTTP. */
