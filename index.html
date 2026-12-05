@@ -404,6 +404,28 @@
      ligne s'il est long, au lieu de déborder sous les boutons */
   .tx-card .pay-badge{display:table;margin:5px 0 0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.5;}
   .stat-tile .stat-value{text-shadow:0 0 24px color-mix(in srgb,currentColor 25%,transparent);}
+
+  /* ================= Thème de Noël ================= */
+  #snow{position:fixed;inset:0;z-index:35;pointer-events:none;overflow:hidden;}
+  #snow span{position:absolute;top:-30px;color:#fff;line-height:1;text-shadow:0 0 6px rgba(255,255,255,.7);animation:snowfall linear infinite;will-change:transform;}
+  :root[data-theme="light"] #snow span{color:#b9cde0;text-shadow:0 0 3px rgba(60,90,120,.45);}
+  @keyframes snowfall{from{transform:translate3d(0,0,0) rotate(0deg);}to{transform:translate3d(var(--drift),calc(100vh + 60px),0) rotate(200deg);}}
+  /* guirlande : un fil et des ampoules rouges, dorées et vertes qui scintillent en décalé */
+  :root[data-festive] .sidebar::before,:root[data-festive] .sidebar::after{content:'';position:absolute;left:0;right:0;bottom:-8px;height:16px;pointer-events:none;}
+  :root[data-festive] .sidebar::before{
+    background:linear-gradient(transparent 7px,rgba(70,90,70,.9) 7px 8px,transparent 8px),
+      radial-gradient(circle,#ff4f4f 0 3.5px,transparent 4.5px) 0 0/54px 16px repeat-x,
+      radial-gradient(circle,#4fd27a 0 3.5px,transparent 4.5px) 36px 0/54px 16px repeat-x;
+    filter:drop-shadow(0 0 4px rgba(255,120,120,.7));animation:twinkle 1.8s ease-in-out infinite alternate;}
+  :root[data-festive] .sidebar::after{
+    background:radial-gradient(circle,#ffd45a 0 3.5px,transparent 4.5px) 18px 0/54px 16px repeat-x;
+    filter:drop-shadow(0 0 5px rgba(255,210,90,.9));animation:twinkle 1.8s ease-in-out .9s infinite alternate;}
+  @keyframes twinkle{from{opacity:.45;}to{opacity:1;}}
+  :root[data-festive] .brand-name::after{content:' 🎄';}
+  :root[data-festive] .hero{background:radial-gradient(110% 130% at 0% 0%,rgba(214,60,60,.24),transparent 55%),radial-gradient(90% 120% at 100% 100%,rgba(230,180,80,.16),transparent 60%),linear-gradient(160deg,var(--bg-sunken),var(--bg-raised));}
+  :root[data-festive]:not([data-theme="light"]) .btn-primary{background:linear-gradient(180deg,#8E2F2F,#6E2222);border-color:#B4504A;color:#FCEFE6;}
+  :root[data-festive][data-theme="light"] .btn-primary{background:linear-gradient(180deg,#B23A3A,#8E2B2B);border-color:#8E2B2B;color:#fff;}
+  :root[data-festive] .account-card{border-top-color:#C9A24A!important;}
 </style>
 </head>
 <body>
@@ -555,6 +577,7 @@ var state = {
   editChargeId:null,
   showPopForm:false, editPopId:null, popPrefill:null,
   popFilters:{search:'', status:'all'},
+  festive:'auto',      /* thème de Noël : 'auto' (1er décembre – 6 janvier), 'on' ou 'off' */
   popRelay:'',         /* adresse du relais de recherche eBay, propre à l'appareil */
   theme:'dark',
   recGroupBy:'category'   /* 'category' | 'account' — préférence d'affichage, propre à l'appareil */
@@ -1450,7 +1473,7 @@ function navHTML(){
   }).join('');
 }
 function renderNav(){
-  document.getElementById('page-kicker').textContent = String(NAV.findIndex(function(n){return n.id===state.page;})+1).padStart(2,'0')+' / Espace personnel';
+  document.getElementById('page-kicker').textContent = String(NAV.findIndex(function(n){return n.id===state.page;})+1).padStart(2,'0')+(festiveActive() ? ' / Joyeuses fêtes 🎄' : ' / Espace personnel');
   document.getElementById('nav-list').innerHTML = navHTML();
   var gear = document.getElementById('settings-btn');
   if(state.page==='settings') gear.setAttribute('aria-current','page'); else gear.removeAttribute('aria-current');
@@ -2910,6 +2933,16 @@ function renderSettingsPage(){
       '</div>'+
     '</div>'+
     '<div class="card card-pad settings-section">'+
+      '<h3>Thème de saison</h3>'+
+      '<p class="lead">Neige, guirlande et couleurs de fête. En automatique, le thème de Noël s’affiche du 1er décembre au 6 janvier. Réglage propre à cet appareil.</p>'+
+      '<div class="field" style="max-width:320px;margin:0;"><label for="festive-mode">Thème de Noël 🎄</label>'+
+        '<select id="festive-mode">'+
+          '<option value="auto"'+(state.festive==='auto'?' selected':'')+'>Automatique (décembre – 6 janvier)</option>'+
+          '<option value="on"'+(state.festive==='on'?' selected':'')+'>Toujours</option>'+
+          '<option value="off"'+(state.festive==='off'?' selected':'')+'>Jamais</option>'+
+        '</select></div>'+
+    '</div>'+
+    '<div class="card card-pad settings-section">'+
       '<h3>Recherche de Pop en ligne</h3>'+
       '<p class="lead">La recherche de l’onglet Collection Pop puise dans un catalogue intégré : plus de 21 000 Pop, cherchables par nom, licence, numéro ou code-barres, avec les sorties jusqu’à 2025. Facultatif : un relais eBay ajoute les toutes dernières sorties. Son adresse reste sur cet appareil, à coller sur chacun.</p>'+
       '<form id="pop-relay-form" class="form-actions" style="align-items:flex-end;">'+
@@ -3153,6 +3186,7 @@ function loadUiPrefs(){
       if(u.recGroupBy === 'account' || u.recGroupBy === 'category') state.recGroupBy = u.recGroupBy;
       if(NAV.some(function(n){ return n.id===u.page; })) state.page = u.page;
       if(typeof u.popRelay === 'string' && (!u.popRelay || validPhotoUrl(u.popRelay))) state.popRelay = u.popRelay;
+      if(['auto','on','off'].indexOf(u.festive)!==-1) state.festive = u.festive;
     }
   }catch(err){}
 }
@@ -3163,8 +3197,40 @@ function applyTheme(){
   button.textContent = state.theme==='dark' ? '☀ Thème clair' : '☾ Thème sombre';
   button.setAttribute('aria-label', state.theme==='dark' ? 'Activer le thème clair' : 'Activer le thème sombre');
 }
+/* ---------- thème de Noël ----------
+   Neige qui tombe, guirlande lumineuse sous l'en-tête et touches rouge et or.
+   Automatique du 1er décembre au 6 janvier ; réglable dans Réglages.
+   « Réduire les animations » arrête la neige et le scintillement. */
+function isFestiveSeason(iso){
+  var md = String(iso||'').slice(5,10);
+  return md >= '12-01' || (md >= '01-01' && md <= '01-06');
+}
+function festiveActive(){
+  return state.festive==='on' || (state.festive==='auto' && isFestiveSeason(todayStr()));
+}
+function applyFestive(){
+  var on = festiveActive(), root = document.documentElement;
+  if(on) root.setAttribute('data-festive', 'noel'); else root.removeAttribute('data-festive');
+  var snow = document.getElementById('snow');
+  if(on && !snow){
+    snow = document.createElement('div');
+    snow.id = 'snow';
+    snow.setAttribute('aria-hidden', 'true');
+    var flakes = '';
+    for(var i=0;i<36;i++){
+      var dur = 9+Math.random()*11;
+      flakes += '<span style="left:'+(Math.random()*100).toFixed(1)+'%;font-size:'+(7+Math.random()*11).toFixed(0)+'px;'+
+        'animation-duration:'+dur.toFixed(1)+'s;animation-delay:-'+(Math.random()*dur).toFixed(1)+'s;'+
+        '--drift:'+(Math.random()*60-30).toFixed(0)+'px;opacity:'+(0.35+Math.random()*0.55).toFixed(2)+'">\u2744\uFE0E</span>';
+    }
+    snow.innerHTML = flakes;
+    document.body.appendChild(snow);
+  } else if(!on && snow){
+    snow.parentNode.removeChild(snow);
+  }
+}
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -3841,6 +3907,13 @@ document.addEventListener('change', function(e){
     }).catch(function(err){ showToast('Impossible d’utiliser cette photo : '+err.message, true); });
   }
   if(e.target.id==='reset-downloaded') updateResetButton();
+  if(e.target.id==='festive-mode'){
+    state.festive = e.target.value;
+    saveUiPrefs();
+    applyFestive();
+    renderNav();
+    showToast(festiveActive() ? 'Joyeuses fêtes ! 🎄' : 'Thème de Noël rangé jusqu’à l’an prochain.');
+  }
   if(e.target.matches && e.target.matches('select[data-classify]') && e.target.value){
     if(classifyTransaction(e.target.getAttribute('data-classify'), e.target.value)){
       if(state.page==='transactions') renderTransactionsPage(); else renderPageShell();
@@ -4044,6 +4117,7 @@ document.getElementById('menu-btn').innerHTML = icon('menu');
 loadSyncSettings();
 loadUiPrefs();
 applyTheme();
+applyFestive();
 loadState();
 recurringHold = syncConfigured() && navigator.onLine;
 materializeRecurring();
