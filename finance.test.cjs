@@ -281,7 +281,7 @@ test('inbox amounts are read in every format the iPhone may use',()=>{
 test('an inbox file becomes a payment whose id is its file name',()=>{
  const c=setup();
  const p=c.parseInboxEntry('20261205-104200-4821.json','{"montant":"12,50 €","commercant":"Carrefour City","carte":"Boursobank","date":"2026-12-05T10:42:00"}');
- assert.deepEqual(plain(p),{id:'ap_20261205-104200-4821',amount:12.5,merchant:'Carrefour City',date:'2026-12-05'});
+ assert.deepEqual(plain(p),{id:'ap_20261205-104200-4821',amount:12.5,merchant:'Carrefour City',card:'Boursobank',date:'2026-12-05'});
  assert.equal(c.parseInboxEntry('20261130-090000.json','{"amount":3,"merchant":"Paul"}').date,'2026-11-30','date from the file name when missing');
  assert.equal(c.parseInboxEntry('x y/z.json','{"montant":1}').id,'ap_x-y-z');
  assert.equal(c.parseInboxEntry('a.json','not json'),null);assert.equal(c.parseInboxEntry('a.json','[1]'),null);
@@ -321,4 +321,23 @@ test('two devices reading the same payment count it once; without an Apple Pay a
  await c.syncInbox();assert.equal(fc.size,1,'only the unreadable file remains');assert.ok(fc.has('apple-pay-inbox/bad.json'));
  c.deleteTransaction('ap_p2');fc.set('apple-pay-inbox/p2.json',body);await c.syncInbox();await c.syncInbox();
  assert.equal(c.state.transactions.length,0,'a payment deleted by hand never comes back');assert.ok(!fc.has('apple-pay-inbox/p2.json'));
+});
+test('payments go to the account of their card, otherwise to the default account',()=>{
+ const c=setup();c.state.accounts.push({...account('px'),name:'Pluxee',applePayCard:'Pluxee'});
+ assert.equal(c.addApplePayPayment(pay({id:'p0',card:'BoursoBank'})),'no-account','no default and no matching card: it waits');
+ assert.equal(c.addApplePayPayment(pay({id:'p1',card:'Carte PLUXÉE'})),'added','a matching card works even without a default account');
+ assert.equal(c.state.transactions.find(t=>t.id==='p1').accountId,'px');assert.equal(c.state.transactions.find(t=>t.id==='p1').card,'Carte PLUXÉE');
+ c.setApplePayAccount('a',true);
+ assert.equal(c.addApplePayPayment(pay({id:'p2',card:'BoursoBank'})),'added');assert.equal(c.state.transactions.find(t=>t.id==='p2').accountId,'a');
+ assert.equal(c.addApplePayPayment(pay({id:'p3'})),'added');assert.equal(c.state.transactions.find(t=>t.id==='p3').accountId,'a');assert.equal(c.state.transactions.find(t=>t.id==='p3').card,undefined);
+ assert.equal(c.accountForCard('Pluxeeplus'),null,'only whole words match');
+ c.state.accounts.push({...account('px2'),name:'Pluxee pro',applePayCard:'Pluxee Pro'});
+ assert.equal(c.accountForCard('Carte Pluxee Pro').id,'px2','the most precise card name wins');assert.equal(c.accountForCard('Pluxee').id,'px');
+ assert.ok(c.validatePayload(plain(c.dataPayload()),true));
+ assert.throws(()=>c.validatePayload({...plain(c.dataPayload()),accounts:[account('a'),{...account('b'),applePayCard:3}]},true));
+});
+test('the inbox reads the card, and the name when the merchant is empty',()=>{
+ const c=setup();
+ const p=c.parseInboxEntry('1-2.json','{"commercant":"","nom":"Le Bistrot","carte":"Pluxee","montant":"11,90 €","date":"2026-12-05"}');
+ assert.equal(p.merchant,'Le Bistrot');assert.equal(p.card,'Pluxee');assert.equal(p.amount,11.9);
 });
