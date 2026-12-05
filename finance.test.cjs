@@ -233,3 +233,43 @@ test('the backup is copied into the private data repository before anything is e
  assert.equal(c.resetFlow.step,'intro');assert.match(c.resetFlow.error,/Accès refusé/);assert.equal(c.state.transactions.length,2);
  c.navigator.onLine=false;await c.runResetBackup();assert.match(c.resetFlow.error,/hors ligne/);
 });
+function pay(o={}){return {id:'ap_1',amount:12.5,merchant:'Carrefour City',date:'2026-09-20',...o};}
+test('an Apple Pay payment lands once on the Apple Pay account, marked and « À classer »',()=>{
+ const c=setup();
+ assert.equal(c.addApplePayPayment(pay()),'no-account','nothing is added until an account receives Apple Pay');assert.equal(c.state.transactions.length,0);
+ c.setApplePayAccount('a',true);
+ assert.equal(c.addApplePayPayment(pay({amount:12.499})),'added');
+ const t=c.state.transactions[0];assert.equal(t.accountId,'a');assert.equal(t.type,'expense');assert.equal(t.amount,12.5);
+ assert.equal(t.source,'applepay');assert.equal(t.merchant,'Carrefour City');assert.equal(t.note,'Carrefour City');assert.equal(t.category,'À classer');
+ assert.equal(c.accountBalance(c.state.accounts[0]),987.5);
+ assert.equal(c.addApplePayPayment(pay()),'duplicate');assert.equal(c.state.transactions.length,1);
+ c.deleteTransaction('ap_1');assert.equal(c.addApplePayPayment(pay()),'duplicate','a deleted payment never comes back');
+ for(const bad of [pay({id:'ap/1'}),pay({id:'x',amount:0}),pay({id:'y',amount:'12'}),pay({id:'z',date:'2026-02-30'}),pay({id:'w',amount:Infinity})]) assert.equal(c.addApplePayPayment(bad),'invalid');
+ assert.equal(c.addApplePayPayment(pay({id:'ap_2',merchant:'  '})),'added');assert.equal(c.state.transactions.find(x=>x.id==='ap_2').merchant,'Paiement Apple Pay');
+ assert.ok(c.validatePayload(plain(c.dataPayload()),true));
+ assert.throws(()=>c.validatePayload({...plain(c.dataPayload()),transactions:[tx({source:'bank'})]},true));
+ assert.throws(()=>c.validatePayload({...plain(c.dataPayload()),accounts:[account('a'),{...account('b'),applePay:'yes'}]},true));
+});
+test('classifying a merchant once classifies its other unsorted payments and the next ones',()=>{
+ const c=setup();c.setApplePayAccount('a',true);
+ c.addApplePayPayment(pay({id:'p1',merchant:'Carrefour City'}));c.addApplePayPayment(pay({id:'p2',merchant:'CARREFOUR  city'}));c.addApplePayPayment(pay({id:'p3',merchant:'Fnac'}));
+ assert.equal(c.unsortedCount(),3);
+ assert.equal(c.classifyTransaction('p1','Alimentation'),true);
+ assert.equal(c.state.transactions.find(t=>t.id==='p2').category,'Alimentation');assert.equal(c.state.transactions.find(t=>t.id==='p3').category,'À classer');assert.equal(c.unsortedCount(),1);
+ c.addApplePayPayment(pay({id:'p4',merchant:'Carrefour City'}));assert.equal(c.state.transactions.find(t=>t.id==='p4').category,'Alimentation');
+ c.now=()=>Date.now()+5000;c.updateTransaction('p4',{...tx(),type:'expense',accountId:'a',amount:12.5,date:'2026-09-20',category:'Courses',note:'Carrefour City'});
+ c.addApplePayPayment(pay({id:'p5',merchant:'carrefour city'}));assert.equal(c.state.transactions.find(t=>t.id==='p5').category,'Courses','the latest choice wins');
+ assert.equal(c.classifyTransaction('p3','À classer'),false);assert.equal(c.classifyTransaction('missing','Loisirs'),false);
+});
+test('editing an unsorted payment through the form also classifies the same merchant',()=>{
+ const c=setup();c.setApplePayAccount('a',true);c.addApplePayPayment(pay({id:'p1',merchant:'Fnac'}));c.addApplePayPayment(pay({id:'p2',merchant:'Fnac'}));
+ c.updateTransaction('p1',{type:'expense',accountId:'a',amount:12.5,date:'2026-09-20',category:'Loisirs',note:'Fnac'});
+ assert.equal(c.state.transactions.find(t=>t.id==='p2').category,'Loisirs');assert.equal(c.state.transactions.find(t=>t.id==='p1').source,'applepay');
+});
+test('only one account receives Apple Pay, even when two devices choose different ones',()=>{
+ const c=setup();c.setApplePayAccount('a',true);c.setApplePayAccount('b',true);
+ assert.equal(c.applePayAccount().id,'b');assert.equal(c.state.accounts[0].applePay,undefined);
+ c.setApplePayAccount('b',false);assert.equal(c.applePayAccount(),null);
+ const x=setup(),y=setup();x.setApplePayAccount('a',true);y.now=()=>Date.now()+1000;y.setApplePayAccount('b',true);
+ x.mergeRemoteIntoState(plain(y.dataPayload()));assert.equal(x.applePayAccount().id,'b');
+});
