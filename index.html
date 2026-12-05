@@ -392,6 +392,7 @@
   .sidebar{background:color-mix(in srgb,var(--bg) 72%,transparent);-webkit-backdrop-filter:saturate(1.5) blur(16px);backdrop-filter:saturate(1.5) blur(16px);border-bottom-color:var(--edge);}
   .account-card{background-image:radial-gradient(130% 90% at 0% 0%,color-mix(in srgb,var(--acc,var(--forest)) 22%,transparent),transparent 60%),linear-gradient(180deg,var(--sheen),transparent 70%);}
   .hero-accounts{gap:8px;}
+  .acc-pill.acc-total{background:transparent;border-style:dashed;border-color:var(--edge);color:var(--ink-soft);}
   .acc-pill{padding:6px 10px;border-radius:999px;background:color-mix(in srgb,var(--acc,var(--forest)) 16%,transparent);border:1px solid color-mix(in srgb,var(--acc,var(--forest)) 30%,transparent);}
   .cat-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:11px;font-size:16px;line-height:1;font-weight:800;color:hsl(var(--h) 55% 72%);background:hsl(var(--h) 45% 50% / .16);box-shadow:inset 0 0 0 1px hsl(var(--h) 45% 60% / .18);}
   :root[data-theme="light"] .cat-ico{color:hsl(var(--h) 50% 35%);background:hsl(var(--h) 55% 50% / .12);}
@@ -1537,6 +1538,14 @@ function renderPageShell(){
 }
 
 /* ---------- dashboard ---------- */
+/* En haut de la Vue d'ensemble : le solde du compte courant, c'est-à-dire le
+   compte par défaut des paiements Apple Pay. Sans compte par défaut, le total
+   de tous les comptes. */
+function heroBalance(){
+  var main = applePayAccount();
+  if(main) return {label:'Solde · '+main.name, value:accountBalance(main), account:main};
+  return {label:'Solde total', value:totalBalance(), account:null};
+}
 function renderDashboard(){
   var c = document.getElementById('content');
   if(state.accounts.length===0){
@@ -1563,12 +1572,15 @@ function renderDashboard(){
   var upcoming = upcomingOccurrences(5);
 
   var html = '';
+  var hero = heroBalance();
   html += '<div class="card hero">'+
-      '<div class="hero-label">Solde total</div>'+
-      '<div class="hero-value mono" id="hero-total">'+fmtMoney(totalBalance())+'</div>'+
-      '<div class="hero-accounts">'+state.accounts.map(function(a){
+      '<div class="hero-label">'+escapeHtml(hero.label)+'</div>'+
+      '<div class="hero-value mono" id="hero-total">'+fmtMoney(hero.value)+'</div>'+
+      '<div class="hero-accounts">'+state.accounts.filter(function(a){ return !hero.account || a.id!==hero.account.id; }).map(function(a){
         return '<div class="acc-pill" style="--acc:'+a.color+'"><span class="dot" style="background:'+a.color+'"></span>'+escapeHtml(a.name)+'&nbsp;<span class="mono">'+fmtMoney(accountBalance(a))+'</span></div>';
-      }).join('')+'</div>'+
+      }).join('')+
+      (hero.account && state.accounts.length>1 ? '<div class="acc-pill acc-total">Tous les comptes&nbsp;<span class="mono">'+fmtMoney(totalBalance())+'</span></div>' : '')+
+      '</div>'+
     '</div>';
 
   html += '<div class="stat-row">'+
@@ -1611,7 +1623,7 @@ function renderDashboard(){
   '</div>';
 
   c.innerHTML = html;
-  if(c.classList && c.classList.contains('enter')) countUp(document.getElementById('hero-total'), totalBalance());
+  if(c.classList && c.classList.contains('enter')) countUp(document.getElementById('hero-total'), hero.value);
 }
 
 /* ---------- recurring ---------- */
