@@ -262,6 +262,20 @@
   .modal-overlay{position:fixed;inset:0;background:#0009;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;}
   .modal-card{max-width:460px;width:100%;padding:28px;max-height:90vh;overflow:auto;}
   .modal-card h3{font-size:18px;}
+  .danger-zone{border-left:2px solid var(--clay);}
+  .btn-danger{background:var(--clay-soft);color:var(--clay);border-color:var(--clay);}
+  .btn-danger:not(:disabled):hover{background:var(--clay);color:var(--bg);}
+  /* débloqué seulement quand EFFACER est tapé : il doit alors se voir */
+  #reset-run:not(:disabled){background:var(--clay);color:var(--bg);font-weight:800;}
+  #reset-run:disabled{opacity:.35;}
+  .reset-list{margin:0 0 16px;padding-left:18px;color:var(--ink-soft);font-size:13px;}
+  .reset-list li{margin:6px 0;}
+  .reset-done{list-style:none;padding:0;}
+  .reset-done li{display:flex;gap:8px;align-items:flex-start;color:var(--forest);overflow-wrap:anywhere;}
+  .reset-done svg{width:16px;height:16px;flex:none;margin-top:2px;}
+  .reset-check{display:flex;gap:10px;align-items:flex-start;margin:4px 0 6px;font-size:13px;}
+  .reset-check input{width:20px;height:20px;flex:none;margin:0;}
+  .reset-error{margin:0 0 14px;padding:12px;background:var(--clay-soft);color:var(--clay);font-size:13px;}
   @media(min-width:1600px){.topbar{max-width:1536px;width:calc(100% - 64px);margin-inline:auto;}}
   @media(max-width:1050px){.sidebar{padding-inline:32px;}.nav-menu{right:32px;}.page-description{display:none;}.hero-value{font-size:40px;}.sync-chip{max-width:190px;}}
   @media(max-width:820px){
@@ -350,6 +364,10 @@
       <button class="btn btn-ghost" data-act="cancel-import">Annuler</button>
     </div>
   </div>
+</div>
+
+<div class="modal-overlay" id="reset-confirm" hidden>
+  <div class="card modal-card" id="reset-body" role="dialog" aria-modal="true"></div>
 </div>
 
 <script>
@@ -2413,6 +2431,11 @@ function renderSettingsPage(){
         (state.popRelay ? '<button type="button" class="btn btn-ghost" data-act="pop-relay-test">Tester</button>' : '')+
       '</form>'+
     '</div>'+
+    '<div class="card card-pad settings-section danger-zone">'+
+      '<h3>Repartir de zéro</h3>'+
+      '<p class="lead">Efface tes finances sur tous tes appareils : comptes, transactions, récurrences, Compte Charge et budget. La collection Pop et les réglages restent. Une sauvegarde complète est faite juste avant.</p>'+
+      '<button class="btn btn-danger" data-act="reset-open">Tout remettre à zéro…</button>'+
+    '</div>'+
     '<div class="card card-pad settings-section">'+
       '<h3>Sur cet appareil</h3>'+
       '<p class="lead" style="margin-bottom:0;">'+state.accounts.length+' compte(s), '+state.transactions.length+' transaction(s), '+state.recurring.length+' récurrence(s), '+state.charges.length+' ligne(s) Compte Charge et '+state.pops.length+' Pop enregistrés dans ce navigateur.</p>'+
@@ -2882,6 +2905,159 @@ function snoozeBackupReminder(){
   renderBackupBanner();
 }
 
+/* ---------- tout remettre à zéro ----------
+   Efface les finances (comptes, transactions, récurrences, Compte Charge,
+   budget) sur tous les appareils, après une sauvegarde complète. La collection
+   Pop, les réglages de synchro et l'affichage ne sont pas touchés.
+   Chaque élément effacé reçoit une marque de suppression datée de maintenant :
+   à la synchro, elle l'emporte sur toute copie plus ancienne, si bien qu'un
+   appareil resté éteint ne peut pas faire revenir les anciennes données. */
+var RESET_KINDS = ['accounts','transactions','recurring','charges'];
+var RESET_WORD = 'EFFACER';
+var resetFlow = null;   /* {step:'intro'|'busy'|'confirm', error, file, repoPath} */
+
+function resetFinances(){
+  var previous = {};
+  RESET_KINDS.forEach(function(kind){ previous[kind] = state[kind]; });
+  previous.budget = state.budget;
+  previous.tombstones = JSON.parse(JSON.stringify(state.tombstones||{}));
+  var t = now();
+  RESET_KINDS.forEach(function(kind){
+    var graveyard = tombs(kind);
+    (state[kind]||[]).forEach(function(r){ if(r && r.id) graveyard[r.id] = Math.max(graveyard[r.id]||0, t); });
+    state[kind] = [];
+  });
+  /* un objectif vidé, daté de maintenant, l'emporte aussi à la fusion du budget */
+  var old = state.budget || {}, ts = {};
+  Object.keys(old.targets||{}).concat(Object.keys(old.ts||{})).forEach(function(cat){ ts[cat] = t; });
+  state.budget = {targets:{}, ts:ts};
+  state.showAccountForm = false; state.editAccountId = null;
+  state.showTxForm = false; state.editTxId = null;
+  state.showRecurringForm = false; state.editRecurringId = null;
+  state.editChargeId = null;
+  state.txFilters = {account:'all', category:'all', type:'all', search:''};
+  if(persist()) return true;
+  /* rien n'a pu être enregistré : on remet l'état d'avant, intact */
+  RESET_KINDS.forEach(function(kind){ state[kind] = previous[kind]; });
+  state.budget = previous.budget;
+  state.tombstones = previous.tombstones;
+  return false;
+}
+
+function resetCounts(){
+  return state.accounts.length+' compte(s), '+state.transactions.length+' transaction(s), '+
+    state.recurring.length+' récurrence(s) et '+state.charges.length+' ligne(s) Compte Charge';
+}
+/* La copie de sécurité se range à côté du fichier de données, dans le même dépôt privé. */
+function backupRepoPath(date){
+  var d = date || new Date();
+  var stampTxt = d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'-'+pad2(d.getHours())+'h'+pad2(d.getMinutes())+'m'+pad2(d.getSeconds())+'s';
+  var slash = sync.path.lastIndexOf('/');
+  return (slash===-1 ? '' : sync.path.slice(0, slash+1))+'sauvegardes/grand-livre-sauvegarde-'+stampTxt+'.json';
+}
+function ghCreateFile(path, text, message){
+  return fetch(contentsUrl(path), {
+    method:'PUT',
+    headers: ghHeaders({'Content-Type':'application/json'}),
+    body: JSON.stringify({message:message, content:encodeB64(text), branch:sync.branch})
+  }).then(function(res){
+    if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
+    return path;
+  });
+}
+function backupJson(){
+  var payload = dataPayload();
+  payload.exportedAt = new Date().toISOString();
+  return JSON.stringify(payload, null, 2);
+}
+/* Sauvegarde avant effacement : toujours un téléchargement, plus une copie dans
+   le dépôt privé quand la synchro est configurée. Sans copie réussie, on
+   n'efface rien. */
+function runResetBackup(){
+  var json = backupJson();
+  var file = 'grand-livre-sauvegarde-'+todayStr()+'.json';
+  resetFlow = {step:'busy'};
+  renderResetDialog();
+  return downloadFile(file, json, 'application/json').then(function(ok){
+    if(!ok) throw new Error('le téléchargement de la sauvegarde a échoué.');
+    if(!syncConfigured()) return null;
+    if(!navigator.onLine) throw new Error('hors ligne, la copie dans ton dépôt privé est impossible. Reconnecte-toi puis réessaie.');
+    return ghCreateFile(backupRepoPath(), json, 'Grand Livre — sauvegarde avant remise à zéro');
+  }).then(function(repoPath){
+    markExported();
+    resetFlow = {step:'confirm', file:file, repoPath:repoPath};
+    renderResetDialog();
+  }).catch(function(err){
+    resetFlow = {step:'intro', error:'Sauvegarde impossible : '+((err&&err.message)||'erreur inconnue')+' Rien n’a été effacé.'};
+    renderResetDialog();
+  });
+}
+function resetReady(){
+  var word = document.getElementById('reset-word');
+  var box = document.getElementById('reset-downloaded');
+  return !!word && word.value.trim().toUpperCase()===RESET_WORD && (!box || box.checked);
+}
+function updateResetButton(){
+  var btn = document.getElementById('reset-run');
+  if(btn) btn.disabled = !resetReady();
+}
+function openResetDialog(){
+  resetFlow = {step:'intro'};
+  renderResetDialog();
+  document.getElementById('reset-confirm').hidden = false;
+}
+function closeResetDialog(){
+  if(resetFlow && resetFlow.step==='busy') return;   /* on ne coupe pas une sauvegarde en cours */
+  resetFlow = null;
+  document.getElementById('reset-confirm').hidden = true;
+}
+function renderResetDialog(){
+  var box = document.getElementById('reset-body');
+  if(!box || !resetFlow) return;
+  var f = resetFlow, html = '';
+  if(f.step==='intro'){
+    html = '<h3>Tout remettre à zéro ?</h3>'+
+      '<p class="muted" style="margin:8px 0 14px;">Sur tous tes appareils, ceci effacera '+escapeHtml(resetCounts())+', ainsi que les objectifs de budget.</p>'+
+      '<ul class="reset-list">'+
+        '<li><strong>Conservé :</strong> la collection Pop et ses photos, les réglages de synchronisation, le thème.</li>'+
+        '<li><strong>D’abord :</strong> une sauvegarde complète est téléchargée'+(syncConfigured() ? ' et copiée dans ton dépôt privé '+escapeHtml(sync.repo) : '')+'.</li>'+
+      '</ul>'+
+      (f.error ? '<p class="reset-error" role="alert">'+escapeHtml(f.error)+'</p>' : '')+
+      '<div class="form-actions">'+
+        '<button class="btn btn-primary" data-act="reset-backup">Sauvegarder et continuer</button>'+
+        '<button class="btn btn-ghost" data-act="reset-cancel">Annuler</button>'+
+      '</div>';
+  } else if(f.step==='busy'){
+    html = '<h3>Sauvegarde en cours…</h3><p class="muted" style="margin:8px 0 0;">Rien n’est encore effacé.</p>';
+  } else {
+    html = '<h3>Dernière confirmation</h3>'+
+      '<ul class="reset-list reset-done">'+
+        '<li>'+icon('check')+'Sauvegarde téléchargée : '+escapeHtml(f.file)+'</li>'+
+        (f.repoPath ? '<li>'+icon('check')+'Copie dans '+escapeHtml(sync.repo)+' : '+escapeHtml(f.repoPath)+'</li>' : '')+
+      '</ul>'+
+      (f.repoPath ? '' :
+        '<label class="reset-check"><input type="checkbox" id="reset-downloaded"> J’ai vérifié que le fichier '+escapeHtml(f.file)+' est bien dans mes téléchargements.</label>'+
+        '<p class="faint small" style="margin:0 0 12px;">La synchronisation n’est pas configurée : ce fichier est ta seule copie.</p>')+
+      '<div class="field"><label for="reset-word">Tape '+RESET_WORD+' pour confirmer</label>'+
+        '<input id="reset-word" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></div>'+
+      '<div class="form-actions">'+
+        '<button class="btn btn-danger" id="reset-run" data-act="reset-run" disabled>Effacer définitivement</button>'+
+        '<button class="btn btn-ghost" data-act="reset-cancel">Annuler</button>'+
+      '</div>';
+  }
+  box.innerHTML = html;
+  var first = box.querySelector('#reset-word') || box.querySelector('.btn-primary');
+  if(first) first.focus();
+}
+function runReset(){
+  if(!resetReady()) return;
+  resetFlow = null;
+  document.getElementById('reset-confirm').hidden = true;
+  if(!resetFinances()) return;   /* persist() a déjà affiché l'erreur */
+  navigateTo('dashboard');
+  showToast(syncConfigured() ? 'Tout est remis à zéro. Tes autres appareils suivront à leur prochaine synchronisation.' : 'Tout est remis à zéro sur cet appareil.');
+}
+
 /* ---------- sauvegarde / restauration (JSON) ---------- */
 var pendingImport = null;
 function exportData(){
@@ -3030,6 +3206,7 @@ document.addEventListener('click', function(e){
 }, true);
 document.addEventListener('keydown', function(e){
   if(e.key==='Escape' && menuOpen()) setMenuOpen(false, true);
+  if(e.key==='Escape' && !document.getElementById('reset-confirm').hidden) closeResetDialog();
 });
 document.addEventListener('click', function(e){
   var btn = e.target.closest('[data-act]');
@@ -3137,6 +3314,10 @@ function handleAction(btn, act){
     }
   }
   else if(act==='confirm-import'){ applyPendingImport(); }
+  else if(act==='reset-open'){ openResetDialog(); }
+  else if(act==='reset-backup'){ runResetBackup(); }
+  else if(act==='reset-cancel'){ closeResetDialog(); }
+  else if(act==='reset-run'){ runReset(); }
   else if(act==='cancel-import'){ pendingImport = null; document.getElementById('import-confirm').hidden = true; }
 }
 
@@ -3157,6 +3338,7 @@ document.addEventListener('change', function(e){
       renderPopPreview();
     }).catch(function(err){ showToast('Impossible d’utiliser cette photo : '+err.message, true); });
   }
+  if(e.target.id==='reset-downloaded') updateResetButton();
   if(e.target.id==='pop-status-filter'){ state.popFilters.status = e.target.value; renderPopList(); }
 });
 
@@ -3299,6 +3481,7 @@ document.addEventListener('change', function(e){
   if(t.id==='f-category'){ state.txFilters.category = t.value; renderTransactionsTable(); }
 });
 document.addEventListener('input', function(e){
+  if(e.target.id==='reset-word') updateResetButton();
   if(e.target.id==='f-search'){ state.txFilters.search = e.target.value; renderTransactionsTable(); }
   if(e.target.id==='pop-search'){ state.popFilters.search = e.target.value; renderPopList(); searchPopSuggestions(e.target.value); }
   if(e.target.id==='pf-number' || e.target.id==='pf-name' || e.target.id==='pf-photo-url'){ updatePopFormHints(); if(e.target.id==='pf-photo-url') renderPopPreview(); }

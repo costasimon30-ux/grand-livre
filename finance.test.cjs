@@ -186,3 +186,50 @@ test('eBay relay parses listings, filters other numbers and enforces its allowed
   assert.equal((await relay.default.fetch(new Request('https://relay/?q=groot',{headers:{Origin:'https://app.example'}}),{ALLOWED_ORIGIN:'https://app.example'})).status,500);
  }finally{global.fetch=realFetch;}
 });
+function finances(c){return {accounts:c.state.accounts.length,transactions:c.state.transactions.length,recurring:c.state.recurring.length,charges:c.state.charges.length,targets:Object.keys(c.state.budget.targets).length};}
+function fill(c){
+ c.state.transactions=[tx(),tx({id:'t2',type:'income',amount:50})];c.state.recurring=[rule()];
+ c.state.charges=[{id:'ch',name:'Internet',type:'debit',amount:30,updatedAt:1}];
+ c.state.pops=[{id:'pop1',number:'61',name:'Vader',status:'owned',updatedAt:1}];c.tombs('pops').gone=5;
+ c.state.budget={targets:{Transport:100},ts:{Transport:1}};
+}
+test('reset erases finances with tombstones and keeps the Pop collection, sync settings and display',()=>{
+ const c=setup();fill(c);c.sync.token='tok';c.sync.repo='grand-livre-data';c.state.theme='light';
+ assert.equal(c.resetFinances(),true);
+ assert.deepEqual(finances(c),{accounts:0,transactions:0,recurring:0,charges:0,targets:0});
+ for(const [kind,ids] of [['accounts',['a','b']],['transactions',['t','t2']],['recurring',['r']],['charges',['ch']]]) for(const id of ids) assert.ok(c.tombs(kind)[id]>=c.now(),kind+' '+id);
+ assert.equal(c.state.pops.length,1);assert.equal(c.tombs('pops').gone,5);assert.ok(c.state.budget.ts.Transport>=c.now());
+ assert.equal(c.sync.token,'tok');assert.equal(c.sync.repo,'grand-livre-data');assert.equal(c.state.theme,'light');
+ assert.equal(c.totalBalance(),0);assert.ok(c.validatePayload(plain(c.dataPayload()),true));
+});
+test('a reset reaches other devices, a device left offline cannot bring the old data back, and no recurrence comes back',()=>{
+ const a=setup(),b=setup(),stale=setup();fill(a);fill(b);fill(stale);
+ a.resetFinances();const after=plain(a.dataPayload());
+ b.mergeRemoteIntoState(after);b.materializeRecurring();
+ assert.deepEqual(finances(b),{accounts:0,transactions:0,recurring:0,charges:0,targets:0});assert.equal(b.state.pops.length,1);
+ a.mergeRemoteIntoState(plain(b.dataPayload()));assert.deepEqual(finances(a),{accounts:0,transactions:0,recurring:0,charges:0,targets:0});
+ stale.mergeRemoteIntoState(after);stale.materializeRecurring();
+ assert.deepEqual(finances(stale),{accounts:0,transactions:0,recurring:0,charges:0,targets:0});
+ a.mergeRemoteIntoState(plain(stale.dataPayload()));assert.equal(a.state.transactions.length,0,'nothing resurrected');
+});
+test('if the reset cannot be saved, nothing is lost',()=>{
+ const c=setup();fill(c);const before=plain(c.dataPayload());c.persist=()=>false;
+ assert.equal(c.resetFinances(),false);assert.deepEqual(plain(c.dataPayload()),before);
+});
+test('the backup is copied into the private data repository before anything is erased',async()=>{
+ const c=setup();fill(c);const calls=[];
+ c.btoa=s=>Buffer.from(s,'binary').toString('base64');c.navigator.onLine=true;
+ Object.assign(c.sync,{token:'tok',owner:'me',repo:'grand-livre-data',path:'data/grand-livre.json',branch:'main'});
+ c.downloadFile=()=>Promise.resolve(true);c.renderResetDialog=()=>{};
+ c.fetch=async(url,opts)=>{calls.push([url,opts.method,JSON.parse(opts.body)]);return {ok:true,status:201,json:async()=>({}),text:async()=>''};};
+ assert.equal(c.backupRepoPath(new Date(2026,11,5,9,7,3)),'data/sauvegardes/grand-livre-sauvegarde-2026-12-05-09h07m03s.json');
+ await c.runResetBackup();
+ assert.equal(c.resetFlow.step,'confirm');assert.match(c.resetFlow.repoPath,/^data\/sauvegardes\/grand-livre-sauvegarde-/);
+ const [url,method,body]=calls[0];assert.equal(method,'PUT');assert.match(url,/^https:\/\/api\.github\.com\/repos\/me\/grand-livre-data\/contents\/data\/sauvegardes\//);
+ assert.equal(body.sha,undefined);assert.equal(body.branch,'main');
+ const saved=JSON.parse(new TextDecoder().decode(Buffer.from(body.content,'base64')));assert.equal(saved.transactions.length,2);assert.equal(saved.pops.length,1);
+ assert.equal(c.state.transactions.length,2,'nothing erased yet');
+ c.fetch=async()=>({ok:false,status:403,text:async()=>''});await c.runResetBackup();
+ assert.equal(c.resetFlow.step,'intro');assert.match(c.resetFlow.error,/Accès refusé/);assert.equal(c.state.transactions.length,2);
+ c.navigator.onLine=false;await c.runResetBackup();assert.match(c.resetFlow.error,/hors ligne/);
+});
