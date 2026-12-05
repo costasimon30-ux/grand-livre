@@ -347,3 +347,9 @@ test('the dashboard headline shows the default Apple Pay account, otherwise the 
  c.setApplePayAccount('b',true);c.state.transactions=[tx({accountId:'b',amount:40})];
  const h=c.heroBalance();assert.equal(h.label,'Solde · b');assert.equal(h.value,460);assert.equal(h.account.id,'b');assert.equal(c.totalBalance(),1460);
 });
+test('the Christmas theme follows the season in automatic mode, or the setting',()=>{
+ const c=setup();
+ for(const [d,want] of [['2026-12-01',true],['2026-12-25',true],['2027-01-06',true],['2027-01-07',false],['2026-11-30',false],['2026-07-14',false]]) assert.equal(c.isFestiveSeason(d),want,d);
+ c.todayStr=()=> '2026-12-24';assert.equal(c.festiveActive(),true);c.state.festive='off';assert.equal(c.festiveActive(),false);
+ c.todayStr=()=> '2026-06-01';c.state.festive='on';assert.equal(c.festiveActive(),true);c.state.festive='auto';assert.equal(c.festiveActive(),false);
+});
