@@ -341,3 +341,9 @@ test('the inbox reads the card, and the name when the merchant is empty',()=>{
  const p=c.parseInboxEntry('1-2.json','{"commercant":"","nom":"Le Bistrot","carte":"Pluxee","montant":"11,90 €","date":"2026-12-05"}');
  assert.equal(p.merchant,'Le Bistrot');assert.equal(p.card,'Pluxee');assert.equal(p.amount,11.9);
 });
+test('the dashboard headline shows the default Apple Pay account, otherwise the total',()=>{
+ const c=setup();
+ assert.deepEqual(plain({label:c.heroBalance().label,value:c.heroBalance().value}),{label:'Solde total',value:1500});
+ c.setApplePayAccount('b',true);c.state.transactions=[tx({accountId:'b',amount:40})];
+ const h=c.heroBalance();assert.equal(h.label,'Solde · b');assert.equal(h.value,460);assert.equal(h.account.id,'b');assert.equal(c.totalBalance(),1460);
+});
