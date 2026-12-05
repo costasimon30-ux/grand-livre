@@ -400,6 +400,9 @@
   .bar-label{display:inline-flex;align-items:center;gap:8px;}
   .bar-label .cat-ico,.cat-chip.with-ico .cat-ico{width:22px;height:22px;border-radius:7px;font-size:12px;}
   .cat-chip.with-ico{display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 2px;}
+  /* le badge « Apple Pay · nom de carte » passe sous le titre et revient à la
+     ligne s'il est long, au lieu de déborder sous les boutons */
+  .tx-card .pay-badge{display:table;margin:5px 0 0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.5;}
   .stat-tile .stat-value{text-shadow:0 0 24px color-mix(in srgb,currentColor 25%,transparent);}
 </style>
 </head>
@@ -477,7 +480,7 @@ var CAT_ICONS = {
   'energie':'💡','electricite':'💡','telephone':'📱','internet':'🌐','impots':'🏛️','banque':'🏦',
   'animaux':'🐾','enfants':'🧸','cadeaux':'🎁','sport':'🏃','beaute':'💇','vetements':'👕','maison':'🛋️',
   'salaire':'💼','freelance':'💻','remboursement':'↩️','cadeau':'🎁','autres revenus':'💶',
-  'virement interne':'⇄','a classer':'❔'
+  'virement interne':'⇄','a classer':'🏷️'
 };
 function catIcon(cat){
   var key = String(cat||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
