@@ -426,6 +426,51 @@
   :root[data-festive]:not([data-theme="light"]) .btn-primary{background:linear-gradient(180deg,#8E2F2F,#6E2222);border-color:#B4504A;color:#FCEFE6;}
   :root[data-festive][data-theme="light"] .btn-primary{background:linear-gradient(180deg,#B23A3A,#8E2B2B);border-color:#8E2B2B;color:#fff;}
   :root[data-festive] .account-card{border-top-color:#C9A24A!important;}
+  /* palette de Noël renforcée : vert sapin #034F1B, crème #E6DCB1, or #CEAC5C,
+     rouge #BD3634 et bordeaux #7E121D, avec leurs nuances */
+  :root[data-festive]:not([data-theme="light"]){
+    --bg:#0A2413; --bg-raised:#0F2F1A; --bg-sunken:#143A21; --line:#2C5A38;
+    --ink:#F3ECD2; --ink-soft:#D6CDA8; --ink-faint:#B4AC8A;
+    --forest:#7FD09A; --forest-soft:#17432A; --sage:#7FD09A;
+    --clay:#F28A86; --clay-soft:#4A1A1E;
+    --caramel:#E2C477; --caramel-soft:#3A3318;
+    --edge:rgba(230,220,177,.12); --sheen:rgba(230,220,177,.05);
+  }
+  :root[data-festive][data-theme="light"]{
+    --bg:#F5EFD9; --bg-raised:#FFFCF1; --bg-sunken:#ECE3C4; --line:#D6C994;
+    --ink:#1F2A1F; --ink-soft:#4C4A36; --ink-faint:#625E45;
+    --forest:#034F1B; --forest-soft:#DCEBD9; --sage:#034F1B;
+    --clay:#A82A2C; --clay-soft:#F6DCDA;
+    --caramel:#7A5A12; --caramel-soft:#F1E5BF;
+    --edge:rgba(126,18,29,.14);
+  }
+  :root[data-festive] .main{background:
+      radial-gradient(70% 45% at 100% 0%,rgba(189,54,52,.20),transparent 62%),
+      radial-gradient(60% 40% at 0% 100%,rgba(206,172,92,.12),transparent 60%),
+      linear-gradient(180deg,var(--bg),var(--bg));}
+  :root[data-festive] .sidebar{background:color-mix(in srgb,#034F1B 78%,transparent);border-bottom-color:rgba(206,172,92,.45);}
+  :root[data-festive] .sidebar>.brand,:root[data-festive] .sidebar>.sidebar-foot{--ink:#F6EFD6;--ink-soft:#E6DCB1;--ink-faint:#D2C690;--line:rgba(230,220,177,.35);--bg-sunken:rgba(230,220,177,.12);color:var(--ink);}
+  :root[data-festive][data-theme="light"] .sidebar{background:color-mix(in srgb,#034F1B 88%,transparent);}
+  :root[data-festive] .hero{border-color:rgba(206,172,92,.55);background:
+      radial-gradient(110% 130% at 0% 0%,rgba(189,54,52,.55),transparent 58%),
+      radial-gradient(90% 120% at 100% 100%,rgba(206,172,92,.30),transparent 60%),
+      linear-gradient(150deg,#7E121D,#3B0E14 55%,#034F1B);color:#FBF5E2;}
+  :root[data-festive] .hero *{color:inherit;}
+  :root[data-festive] .hero{--line:rgba(206,172,92,.55);}
+  :root[data-festive] .hero .acc-pill{background:rgba(230,220,177,.14);border-color:rgba(230,220,177,.35);}
+  :root[data-festive] h1::after{color:#BD3634;}
+  :root[data-festive]:not([data-theme="light"]) .btn-primary,
+  :root[data-festive][data-theme="light"] .btn-primary{background:linear-gradient(180deg,#CF4542,#BD3634 45%,#7E121D);border-color:#7E121D;color:#FFF7E8;}
+  :root[data-festive] .btn-primary:not(:disabled):hover{background:linear-gradient(180deg,#D9524F,#C23A38 45%,#8A1622);}
+  :root[data-festive] .account-card{border-top-color:#CEAC5C!important;box-shadow:var(--shadow-1),inset 0 0 0 1px rgba(206,172,92,.18);}
+  :root[data-festive] .stat-tile.income{background-image:linear-gradient(120deg,rgba(3,79,27,.55),transparent 70%);border-color:rgba(127,208,154,.30);}
+  :root[data-festive] .stat-tile.expense{background-image:linear-gradient(120deg,rgba(189,54,52,.40),transparent 70%);border-color:rgba(242,138,134,.30);}
+  :root[data-festive][data-theme="light"] .stat-tile.income{background-image:linear-gradient(120deg,rgba(3,79,27,.14),transparent 70%);}
+  :root[data-festive][data-theme="light"] .stat-tile.expense{background-image:linear-gradient(120deg,rgba(189,54,52,.14),transparent 70%);}
+  :root[data-festive] .card{border-color:var(--edge);}
+  :root[data-festive] .nav-btn.active{background:linear-gradient(90deg,rgba(189,54,52,.30),transparent);border-left-color:#BD3634;}
+  :root[data-festive] .bar-fill{background:linear-gradient(90deg,#7E121D,#BD3634 55%,#CEAC5C)!important;}
+  :root[data-festive] .nav-menu{border-color:rgba(206,172,92,.35);}
 </style>
 </head>
 <body>
