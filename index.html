@@ -262,6 +262,14 @@
   .modal-overlay{position:fixed;inset:0;background:#0009;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;}
   .modal-card{max-width:460px;width:100%;padding:28px;max-height:90vh;overflow:auto;}
   .modal-card h3{font-size:18px;}
+  .pay-badge{display:inline-block;margin-left:8px;padding:1px 6px;border:1px solid var(--line);border-radius:2px;font:9px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);vertical-align:2px;white-space:nowrap;}
+  .acc-type .pay-badge{margin-left:0;}
+  .classify{min-height:36px;max-width:100%;padding:6px 8px;border:1px dashed var(--caramel);border-radius:2px;background:var(--caramel-soft);color:var(--caramel);font-size:12px;}
+  .unsorted-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;padding:16px 20px;margin-bottom:16px;border-left:2px solid var(--caramel);}
+  .unsorted-banner strong{display:block;}
+  .content[data-page="dashboard"]>.unsorted-banner{grid-column:1/-1;margin-bottom:0;}
+  .check-row{display:flex;gap:10px;align-items:center;margin:0 0 8px;font-size:13px;}
+  .check-row input{width:20px;height:20px;margin:0;flex:none;}
   .danger-zone{border-left:2px solid var(--clay);}
   .btn-danger{background:var(--clay-soft);color:var(--clay);border-color:var(--clay);}
   .btn-danger:not(:disabled):hover{background:var(--clay);color:var(--bg);}
@@ -579,11 +587,13 @@ function validatePayload(input, checkReferences){
   });
   var accounts=new Set(data.accounts.map(function(a){return a.id;}));
   data.accounts.forEach(function(a){
+    if(a.applePay!==undefined && typeof a.applePay!=='boolean') fail('compte Apple Pay incorrect.');
     if(!text(a.name)||!a.name.trim()||!text(a.type)||!money(a.initialBalance,false)) fail('compte ou solde incorrect.');
     if(a.color===undefined) a.color=PALETTE[0];
     if(typeof a.color!=='string'||!/^#[0-9a-f]{6}$/i.test(a.color)) fail('couleur de compte incorrecte.');
   });
   data.transactions.forEach(function(t){
+    if((t.source!==undefined && t.source!=='applepay') || (t.merchant!==undefined && !text(t.merchant))) fail('origine de transaction incorrecte.');
     if(!['income','expense','transfer'].includes(t.type)||!id(t.accountId)||!money(t.amount,true)||!validDate(t.date)||!text(t.category)||(t.note!==undefined&&!text(t.note))) fail('transaction incorrecte.');
     if(t.recurringId!==undefined&&!id(t.recurringId)) fail('récurrence de transaction incorrecte.');
     if(t.recurringMonth!==undefined&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(t.recurringMonth)) fail('période incorrecte.');
@@ -744,9 +754,11 @@ function updateTransaction(id, data){
   var tx = state.transactions.find(function(t){return t.id===id;});
   if(!tx || !validTransaction(data)) return false;
   if(tx.recurringId && !tx.recurringMonth) tx.recurringMonth = tx.date.slice(0,7);
+  var wasUnsorted = isUnsorted(tx);
   Object.assign(tx, data);
   if(tx.type!=='transfer') delete tx.toAccountId;
   stamp(tx);
+  if(wasUnsorted) classifySameMerchant(tx);
   state.transactions.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); });
   if(persist()) showToast('Transaction mise à jour.');
   return true;
@@ -756,6 +768,101 @@ function deleteTransaction(id){
   state.transactions = state.transactions.filter(function(t){return t.id!==id;});
   if(persist()) showToast('Transaction supprimée.');
 }
+/* ---------- paiements Apple Pay ----------
+   Les paiements faits avec l'iPhone arrivent tout seuls (voir la boîte de
+   réception, plus bas) sur le compte marqué « Reçoit les paiements Apple Pay ».
+   Ils portent source 'applepay' et le nom du commerçant. Leur catégorie est
+   celle que tu as donnée la dernière fois à ce commerçant, sinon « À classer ». */
+var UNSORTED = 'À classer';
+
+function merchantKey(name){ return normalizeSearch(name).replace(/[^a-z0-9]+/g,' ').trim(); }
+function isApplePay(tx){ return tx && tx.source==='applepay'; }
+function isUnsorted(tx){ return tx && tx.type==='expense' && tx.category===UNSORTED; }
+function unsortedCount(){ return state.transactions.filter(isUnsorted).length; }
+
+/* Un seul compte reçoit Apple Pay. Si deux appareils en ont désigné un chacun
+   en même temps, le choix le plus récent l'emporte. */
+function applePayAccount(){
+  var flagged = state.accounts.filter(function(a){ return a.applePay===true; });
+  flagged.sort(function(a,b){ return (b.updatedAt||0)-(a.updatedAt||0); });
+  return flagged[0] || null;
+}
+function setApplePayAccount(id, on){
+  state.accounts.forEach(function(a){
+    var want = on && a.id===id;
+    if(!!a.applePay === want) return;
+    if(want) a.applePay = true; else delete a.applePay;
+    stamp(a);
+  });
+}
+
+/* La mémoire des catégories : la dernière dépense de ce commerçant que tu as
+   classée. Rien d'autre à enregistrer ni à synchroniser. */
+function rememberedCategory(merchant){
+  var key = merchantKey(merchant), best = null;
+  if(!key) return null;
+  state.transactions.forEach(function(t){
+    if(t.type!=='expense' || !t.category || t.category===UNSORTED) return;
+    if(merchantKey(t.merchant||'')!==key) return;
+    if(!best || (t.updatedAt||0) > (best.updatedAt||0)) best = t;
+  });
+  return best ? best.category : null;
+}
+
+/* Ajoute un paiement Apple Pay. Un même paiement (même identifiant) n'est
+   jamais ajouté deux fois, même s'il a été supprimé depuis. Ne sauvegarde pas :
+   l'appelant enregistre une fois pour tout le lot.
+   Renvoie 'added', 'duplicate', 'no-account' ou 'invalid'. */
+function addApplePayPayment(p){
+  if(!p || typeof p.id!=='string' || !/^[A-Za-z0-9_-]{1,100}$/.test(p.id)) return 'invalid';
+  var amount = typeof p.amount==='number' ? p.amount : NaN;
+  if(!Number.isFinite(amount) || amount<=0 || !Number.isSafeInteger(cents(amount)) || !validDate(p.date)) return 'invalid';
+  amount = cents(amount)/100;
+  if(state.transactions.some(function(t){ return t.id===p.id; }) || tombs('transactions')[p.id]) return 'duplicate';
+  var acc = applePayAccount();
+  if(!acc) return 'no-account';
+  var merchant = String(p.merchant||'').replace(/\s+/g,' ').trim().slice(0,120) || 'Paiement Apple Pay';
+  state.transactions.push(stamp({
+    id:p.id, accountId:acc.id, type:'expense', amount:amount, date:p.date,
+    category: rememberedCategory(merchant) || UNSORTED,
+    note:merchant, merchant:merchant, source:'applepay', createdAt:new Date().toISOString()
+  }));
+  state.transactions.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); });
+  return 'added';
+}
+
+/* Classer une dépense range aussi les autres dépenses « À classer » du même
+   commerçant : on ne classe Carrefour qu'une fois. Renvoie le nombre d'autres
+   dépenses rangées au passage. */
+function classifySameMerchant(tx){
+  if(!tx || !tx.merchant || tx.type!=='expense' || tx.category===UNSORTED) return 0;
+  var key = merchantKey(tx.merchant), n = 0;
+  state.transactions.forEach(function(t){
+    if(t!==tx && isUnsorted(t) && merchantKey(t.merchant||'')===key){ t.category = tx.category; stamp(t); n++; }
+  });
+  return n;
+}
+function classifyTransaction(id, category){
+  var tx = state.transactions.find(function(t){ return t.id===id; });
+  category = String(category||'').trim();
+  if(!tx || !category || category===UNSORTED) return false;
+  tx.category = category;
+  stamp(tx);
+  var others = classifySameMerchant(tx);
+  if(persist()) showToast(toastName(tx)+' classé en '+category+(others ? ' (et '+others+' autre'+(others>1?'s':'')+' du même commerçant)' : '')+'.');
+  return true;
+}
+function toastName(tx){ return tx.merchant || tx.note || 'Dépense'; }
+
+function classifySelectHTML(tx){
+  var cats = allExpenseCategories().filter(function(c){ return c!==UNSORTED; });
+  return '<select class="classify" data-classify="'+tx.id+'" aria-label="Classer '+escapeHtml(tx.note||'cette dépense')+'">'+
+    '<option value="">À classer…</option>'+
+    cats.map(function(c){ return '<option value="'+escapeHtml(c)+'">'+escapeHtml(c)+'</option>'; }).join('')+
+  '</select>';
+}
+function applePayBadge(tx){ return isApplePay(tx) ? '<span class="pay-badge" title="Arrivé automatiquement depuis l’iPhone">Apple Pay</span>' : ''; }
+
 /* ---------- compte charges ---------- */
 function createCharge(data){
   data.id = genId();
@@ -1128,6 +1235,7 @@ function renderDashboard(){
     '<div class="card stat-tile expense"><div class="hero-label">Dépenses ce mois-ci</div><div class="stat-value mono">-'+fmtMoney(expense)+'</div></div>'+
   '</div>';
 
+  html += unsortedBannerHTML(false);
   html += forecastHTML();
   html += '<div class="card chart-card"><h3>Évolution du solde — 6 derniers mois</h3>'+trendChartSVG()+'</div>';
 
@@ -1393,6 +1501,8 @@ function renderAccountForm(){
           return '<label class="swatch'+(pcol===color?' selected':'')+'" style="background:'+pcol+'"><input type="radio" name="color" value="'+pcol+'"'+(pcol===color?' checked':'')+'></label>';
         }).join('')+'</div></div>'+
       '</div>'+
+      '<label class="check-row"><input type="checkbox" name="applePay"'+(editing&&editing.applePay?' checked':'')+'> Reçoit les paiements Apple Pay faits avec l’iPhone</label>'+
+      '<p class="faint small" style="margin:-4px 0 14px;">Un seul compte peut les recevoir : cocher ici le retire de l’autre.</p>'+
       '<div class="form-actions">'+
         '<button type="submit" class="btn btn-primary">'+(editing?'Enregistrer':'Ajouter le compte')+'</button>'+
         '<button type="button" class="btn btn-ghost" data-act="toggle-account-form">Annuler</button>'+
@@ -1411,7 +1521,7 @@ function renderAccountsGrid(){
         '<button class="icon-btn" data-act="edit-account" data-id="'+a.id+'">'+icon('edit')+'</button>'+
         '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="del-account" title="Supprime aussi les opérations, virements liés et récurrences du compte" data-id="'+a.id+'">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
       '</div>'+
-      '<div class="acc-type">'+escapeHtml(a.type)+'</div>'+
+      '<div class="acc-type">'+escapeHtml(a.type)+(a.applePay && applePayAccount()===a ? ' · <span class="pay-badge">Apple Pay</span>' : '')+'</div>'+
       '<div class="acc-name">'+escapeHtml(a.name)+'</div>'+
       '<div class="acc-balance mono">'+fmtMoney(accountBalance(a))+'</div>'+
       '<div class="acc-meta">'+count+' opération'+(count!==1?'s':'')+'</div>'+
@@ -1428,7 +1538,7 @@ function filteredTransactions(){
     if(f.type!=='all' && tx.type!==f.type) return false;
     if(f.search){
       var s = f.search.toLowerCase();
-      var hay = (tx.category+' '+(tx.note||'')+' '+transactionAccountLabel(tx)).toLowerCase();
+      var hay = (tx.category+' '+(tx.note||'')+' '+(tx.merchant||'')+' '+(isApplePay(tx)?'apple pay ':'')+transactionAccountLabel(tx)).toLowerCase();
       if(hay.indexOf(s)===-1) return false;
     }
     return true;
@@ -1439,6 +1549,7 @@ function renderTransactionsPage(){
   var allCats = uniq(allExpenseCategories().concat(allIncomeCategories()).concat(['Virement interne']));
   var html = '<div class="page-head"><div><p class="muted">'+state.transactions.length+' transaction(s) au total</p></div></div>';
   html += '<div id="tx-form-slot"></div>';
+  html += '<div id="unsorted-banner"></div>';
   html += '<div class="filters card card-pad">'+
     '<select id="f-account"><option value="all">Tous les comptes</option>'+state.accounts.map(function(a){return '<option value="'+a.id+'"'+(state.txFilters.account===a.id?' selected':'')+'>'+escapeHtml(a.name)+'</option>';}).join('')+'</select>'+
     '<select id="f-type"><option value="all">Tous types</option><option value="income"'+(state.txFilters.type==='income'?' selected':'')+'>Revenus</option><option value="expense"'+(state.txFilters.type==='expense'?' selected':'')+'>Dépenses</option><option value="transfer"'+(state.txFilters.type==='transfer'?' selected':'')+'>Virements</option></select>'+
@@ -1449,6 +1560,20 @@ function renderTransactionsPage(){
   c.innerHTML = html;
   renderTransactionForm();
   renderTransactionsTable();
+}
+/* « À classer » : visible tant qu'il reste des dépenses sans catégorie. */
+function unsortedBannerHTML(onTransactions){
+  var n = unsortedCount();
+  if(!n) return '';
+  var filtered = onTransactions && state.txFilters.category===UNSORTED;
+  return '<div class="card unsorted-banner"><div><strong>'+n+' dépense'+(n>1?'s':'')+' à classer</strong>'+
+    '<span class="faint small">Choisis une catégorie : le commerçant s’en souviendra pour les prochaines fois.</span></div>'+
+    (filtered ? '<button class="btn btn-ghost btn-sm" data-act="show-all-tx">Tout afficher</button>'
+              : '<button class="btn btn-primary btn-sm" data-act="show-unsorted">Les voir</button>')+'</div>';
+}
+function renderUnsortedBanner(){
+  var el = document.getElementById('unsorted-banner');
+  if(el) el.innerHTML = unsortedBannerHTML(true);
 }
 function categoryDatalists(){
   return '<datalist id="dl-expense">'+allExpenseCategories().map(function(c){return '<option value="'+escapeHtml(c)+'">';}).join('')+'</datalist>'+
@@ -1525,6 +1650,7 @@ function validTransaction(data){
 function renderTransactionsTable(){
   var card = document.getElementById('tx-table-card');
   if(!card) return;
+  renderUnsortedBanner();
   var rows = filteredTransactions();
   if(rows.length===0){
     card.innerHTML = '<div class="card-pad empty">Aucune transaction ne correspond à ces filtres.</div>';
@@ -1538,9 +1664,9 @@ function renderTransactionsTable(){
     var cls = tx.type==='transfer' ? '' : (tx.type==='income' ? 'pos' : 'neg');
     return '<div class="tx-card">'+
       '<div class="tx-card-main">'+
-        '<div class="tx-card-title">'+(tx.recurringId?'<span class="rec-badge" title="Générée automatiquement par une récurrence">'+icon('repeat')+'</span>':'')+escapeHtml(tx.note||tx.category)+'</div>'+
+        '<div class="tx-card-title">'+(tx.recurringId?'<span class="rec-badge" title="Générée automatiquement par une récurrence">'+icon('repeat')+'</span>':'')+escapeHtml(tx.note||tx.category)+applePayBadge(tx)+'</div>'+
         '<div class="tx-card-meta"><span class="dot" style="background:'+accountColor(tx.accountId)+'"></span>'+escapeHtml(transactionAccountLabel(tx))+' · '+fmtDate(tx.date)+'</div>'+
-        (tx.note ? '<span class="cat-chip">'+escapeHtml(tx.category)+'</span>' : '')+
+        (isUnsorted(tx) ? classifySelectHTML(tx) : (tx.note ? '<span class="cat-chip">'+escapeHtml(tx.category)+'</span>' : ''))+
       '</div>'+
       '<div class="tx-card-side">'+
         '<div class="amt mono '+cls+'">'+sign+fmtMoney(tx.amount)+'</div>'+
@@ -1559,8 +1685,8 @@ function renderTransactionsTable(){
       return '<tr>'+
         '<td class="mono small">'+fmtDate(tx.date)+'</td>'+
         '<td><span class="dot" style="background:'+accountColor(tx.accountId)+';display:inline-block;margin-right:6px;"></span>'+escapeHtml(transactionAccountLabel(tx))+'</td>'+
-        '<td><span class="cat-chip">'+escapeHtml(tx.category)+'</span></td>'+
-        '<td class="faint">'+(tx.recurringId?'<span class="rec-badge" title="Générée automatiquement par une récurrence">'+icon('repeat')+'</span>':'')+escapeHtml(tx.note||'—')+'</td>'+
+        '<td>'+(isUnsorted(tx) ? classifySelectHTML(tx) : '<span class="cat-chip">'+escapeHtml(tx.category)+'</span>')+'</td>'+
+        '<td class="faint">'+(tx.recurringId?'<span class="rec-badge" title="Générée automatiquement par une récurrence">'+icon('repeat')+'</span>':'')+escapeHtml(tx.note||'—')+applePayBadge(tx)+'</td>'+
         transactionAmountHTML(tx)+
         '<td class="actions">'+
           '<button class="icon-btn" data-act="edit-tx" data-id="'+tx.id+'">'+icon('edit')+'</button>'+
@@ -2510,9 +2636,9 @@ function downloadFile(filename, text, mime){
   }
 }
 function exportCSV(){
-  var rows = [['Date','Compte','Compte destinataire','Type','Catégorie','Montant','Note']];
+  var rows = [['Date','Compte','Compte destinataire','Type','Catégorie','Montant','Note','Origine']];
   state.transactions.slice().sort(function(a,b){return a.date<b.date?-1:1;}).forEach(function(tx){
-    rows.push([tx.date, accountName(tx.accountId), tx.type==='transfer'?accountName(tx.toAccountId):'', tx.type==='transfer'?'Virement':(tx.type==='income'?'Revenu':'Dépense'), tx.category, (tx.type==='expense'?'-':'')+tx.amount.toFixed(2), tx.note||'']);
+    rows.push([tx.date, accountName(tx.accountId), tx.type==='transfer'?accountName(tx.toAccountId):'', tx.type==='transfer'?'Virement':(tx.type==='income'?'Revenu':'Dépense'), tx.category, (tx.type==='expense'?'-':'')+tx.amount.toFixed(2), tx.note||'', isApplePay(tx)?'Apple Pay':(tx.recurringId?'Récurrence':'Saisie')]);
   });
   var csv = rows.map(function(r){
     return r.map(function(v){
@@ -3314,6 +3440,11 @@ function handleAction(btn, act){
     }
   }
   else if(act==='confirm-import'){ applyPendingImport(); }
+  else if(act==='show-unsorted'){
+    state.txFilters = {account:'all', category:UNSORTED, type:'all', search:''};
+    if(state.page!=='transactions') navigateTo('transactions'); else renderTransactionsPage();
+  }
+  else if(act==='show-all-tx'){ state.txFilters = {account:'all', category:'all', type:'all', search:''}; renderTransactionsPage(); }
   else if(act==='reset-open'){ openResetDialog(); }
   else if(act==='reset-backup'){ runResetBackup(); }
   else if(act==='reset-cancel'){ closeResetDialog(); }
@@ -3339,6 +3470,11 @@ document.addEventListener('change', function(e){
     }).catch(function(err){ showToast('Impossible d’utiliser cette photo : '+err.message, true); });
   }
   if(e.target.id==='reset-downloaded') updateResetButton();
+  if(e.target.matches && e.target.matches('select[data-classify]') && e.target.value){
+    if(classifyTransaction(e.target.getAttribute('data-classify'), e.target.value)){
+      if(state.page==='transactions') renderTransactionsPage(); else renderPageShell();
+    }
+  }
   if(e.target.id==='pop-status-filter'){ state.popFilters.status = e.target.value; renderPopList(); }
 });
 
@@ -3416,7 +3552,15 @@ document.addEventListener('submit', function(e){
     };
     if(!data.name || !Number.isFinite(data.initialBalance) || !Number.isSafeInteger(cents(data.initialBalance))) return;
     var editId = form.getAttribute('data-edit-id');
-    if(editId){ updateAccount(editId, data); } else { createAccount(data); }
+    var wantsApplePay = fd.get('applePay')==='on';
+    if(editId){
+      var current = state.accounts.find(function(a){ return a.id===editId; });
+      if(current && (!!current.applePay!==wantsApplePay || wantsApplePay)) setApplePayAccount(editId, wantsApplePay);
+      updateAccount(editId, data);
+    } else {
+      createAccount(data);
+      if(wantsApplePay){ setApplePayAccount(data.id, true); persist(); }
+    }
     state.showAccountForm = false; state.editAccountId = null;
     renderAccountForm();
     renderAccountsGrid();
