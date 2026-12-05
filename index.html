@@ -376,6 +376,30 @@
   .content.enter>*:nth-child(4){animation-delay:135ms;} .content.enter>*:nth-child(5){animation-delay:180ms;}
   .content.enter>*:nth-child(6){animation-delay:225ms;} .content.enter>*:nth-child(n+7){animation-delay:270ms;}
   .content.enter .bar-fill{transform-origin:left;animation:grow 700ms cubic-bezier(.2,.8,.2,1) 200ms both;}
+
+  /* ---------- relief accentué, en-tête en verre, couleurs vivantes ---------- */
+  :root:not([data-theme="light"]){--bg:#17181A;--bg-raised:#232528;--bg-sunken:#2A2C30;}
+  :root{
+    --shadow-1:inset 0 1px 0 rgba(255,255,255,.06), 0 1px 2px rgba(0,0,0,.45), 0 14px 32px -14px rgba(0,0,0,.85);
+    --shadow-2:inset 0 1px 0 rgba(255,255,255,.08), 0 3px 8px rgba(0,0,0,.45), 0 24px 48px -16px rgba(0,0,0,.9);
+    --sheen:rgba(255,255,255,.045);
+  }
+  :root[data-theme="light"]{
+    --shadow-1:inset 0 1px 0 #fff, 0 1px 2px rgba(20,24,22,.07), 0 12px 28px -12px rgba(20,24,22,.26);
+    --shadow-2:inset 0 1px 0 #fff, 0 3px 8px rgba(20,24,22,.09), 0 22px 44px -16px rgba(20,24,22,.34);
+  }
+  .main{background:radial-gradient(90% 60% at 100% 0%,color-mix(in srgb,var(--forest) 7%,transparent),transparent 60%),linear-gradient(180deg,var(--bg),var(--bg));}
+  .sidebar{background:color-mix(in srgb,var(--bg) 72%,transparent);-webkit-backdrop-filter:saturate(1.5) blur(16px);backdrop-filter:saturate(1.5) blur(16px);border-bottom-color:var(--edge);}
+  .account-card{background-image:radial-gradient(130% 90% at 0% 0%,color-mix(in srgb,var(--acc,var(--forest)) 22%,transparent),transparent 60%),linear-gradient(180deg,var(--sheen),transparent 70%);}
+  .hero-accounts{gap:8px;}
+  .acc-pill{padding:6px 10px;border-radius:999px;background:color-mix(in srgb,var(--acc,var(--forest)) 16%,transparent);border:1px solid color-mix(in srgb,var(--acc,var(--forest)) 30%,transparent);}
+  .cat-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:11px;font-size:16px;line-height:1;font-weight:800;color:hsl(var(--h) 55% 72%);background:hsl(var(--h) 45% 50% / .16);box-shadow:inset 0 0 0 1px hsl(var(--h) 45% 60% / .18);}
+  :root[data-theme="light"] .cat-ico{color:hsl(var(--h) 50% 35%);background:hsl(var(--h) 55% 50% / .12);}
+  .tx-card{grid-template-columns:auto minmax(0,1fr) auto;align-items:start;}
+  .bar-label{display:inline-flex;align-items:center;gap:8px;}
+  .bar-label .cat-ico,.cat-chip.with-ico .cat-ico{width:22px;height:22px;border-radius:7px;font-size:12px;}
+  .cat-chip.with-ico{display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 2px;}
+  .stat-tile .stat-value{text-shadow:0 0 24px color-mix(in srgb,currentColor 25%,transparent);}
 </style>
 </head>
 <body>
@@ -442,6 +466,25 @@
 /* ---------- constants ---------- */
 var EXPENSE_CATS = ['Logement','Alimentation','Transport','Santé','Loisirs','Shopping','Abonnements','Assurance','Éducation','Autres dépenses'];
 var INCOME_CATS = ['Salaire','Freelance','Remboursement','Cadeau','Autres revenus'];
+/* Pictogrammes des catégories : une pastille colorée qui fait reconnaître une
+   dépense d'un coup d'œil. Une catégorie inventée reçoit son initiale, sur une
+   couleur tirée de son nom (toujours la même pour un même nom). */
+var CAT_ICONS = {
+  'logement':'🏠','alimentation':'🛒','courses':'🛒','transport':'🚗','sante':'💊','loisirs':'🎬',
+  'shopping':'🛍️','abonnements':'📺','assurance':'🛡️','education':'📚','autres depenses':'📦',
+  'restaurant':'🍽️','restaurants':'🍽️','bar':'🍻','sorties':'🍻','vacances':'✈️','voyage':'✈️',
+  'energie':'💡','electricite':'💡','telephone':'📱','internet':'🌐','impots':'🏛️','banque':'🏦',
+  'animaux':'🐾','enfants':'🧸','cadeaux':'🎁','sport':'🏃','beaute':'💇','vetements':'👕','maison':'🛋️',
+  'salaire':'💼','freelance':'💻','remboursement':'↩️','cadeau':'🎁','autres revenus':'💶',
+  'virement interne':'⇄','a classer':'❔'
+};
+function catIcon(cat){
+  var key = String(cat||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+  var hue = 0;
+  for(var i=0;i<key.length;i++) hue = (hue*31 + key.charCodeAt(i)) % 360;
+  var glyph = CAT_ICONS[key] || escapeHtml((String(cat||'?').trim().charAt(0)||'?').toUpperCase());
+  return '<span class="cat-ico" style="--h:'+hue+'" aria-hidden="true">'+glyph+'</span>';
+}
 var ACCOUNT_TYPES = ['Compte courant','Livret / Épargne','Espèces','Autre'];
 /* Couleurs de compte : tons doux, assez distincts pour se reconnaître d'un
    coup d'œil, assez sourds pour rester lisibles sur fond clair comme sombre. */
@@ -1524,7 +1567,7 @@ function renderDashboard(){
       '<div class="hero-label">Solde total</div>'+
       '<div class="hero-value mono" id="hero-total">'+fmtMoney(totalBalance())+'</div>'+
       '<div class="hero-accounts">'+state.accounts.map(function(a){
-        return '<div class="acc-pill"><span class="dot" style="background:'+a.color+'"></span>'+escapeHtml(a.name)+'&nbsp;<span class="mono">'+fmtMoney(accountBalance(a))+'</span></div>';
+        return '<div class="acc-pill" style="--acc:'+a.color+'"><span class="dot" style="background:'+a.color+'"></span>'+escapeHtml(a.name)+'&nbsp;<span class="mono">'+fmtMoney(accountBalance(a))+'</span></div>';
       }).join('')+'</div>'+
     '</div>';
 
@@ -1541,7 +1584,7 @@ function renderDashboard(){
   html += '<div class="card panel"><h3>Dépenses par catégorie</h3>'+
     (catEntries.length ? catEntries.map(function(e){
       var pct = Math.max(4, Math.round(e[1]/maxCat*100));
-      return '<div class="bar-row"><span class="faint">'+escapeHtml(e[0])+'</span><div class="bar-track"><div class="bar-fill" style="width:'+pct+'%;background:var(--clay)"></div></div><span class="amt mono">'+fmtMoney(e[1])+'</span></div>';
+      return '<div class="bar-row"><span class="faint bar-label">'+catIcon(e[0])+escapeHtml(e[0])+'</span><div class="bar-track"><div class="bar-fill" style="width:'+pct+'%;background:var(--clay)"></div></div><span class="amt mono">'+fmtMoney(e[1])+'</span></div>';
     }).join('') : '<div class="empty">Aucune dépense ce mois-ci pour le moment.</div>')+
   '</div>';
 
@@ -1562,7 +1605,7 @@ function renderDashboard(){
     (recent.length ? '<div class="table-wrap"><table><tbody>'+recent.map(function(tx){
       return '<tr><td class="faint small" style="white-space:nowrap;">'+fmtDate(tx.date)+'</td>'+
         '<td><span class="dot" style="background:'+accountColor(tx.accountId)+';display:inline-block;margin-right:6px;"></span>'+escapeHtml(transactionAccountLabel(tx))+'</td>'+
-        '<td><span class="cat-chip">'+escapeHtml(tx.category)+'</span></td>'+
+        '<td><span class="cat-chip with-ico">'+catIcon(tx.category)+escapeHtml(tx.category)+'</span></td>'+
         transactionAmountHTML(tx)+'</tr>';
     }).join('')+'</tbody></table></div>' : '<div class="empty">Pas encore de transaction.</div>')+
   '</div>';
@@ -1819,7 +1862,7 @@ function renderAccountsGrid(){
   grid.innerHTML = state.accounts.map(function(a){
     var count = state.transactions.filter(function(t){return t.accountId===a.id || t.toAccountId===a.id;}).length;
     var key = 'acc:'+a.id;
-    return '<div class="card account-card" style="border-top-color:'+a.color+'">'+
+    return '<div class="card account-card" style="border-top-color:'+a.color+';--acc:'+a.color+'">'+
       '<div class="acc-actions">'+
         '<button class="icon-btn" data-act="edit-account" data-id="'+a.id+'">'+icon('edit')+'</button>'+
         '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="del-account" title="Supprime aussi les opérations, virements liés et récurrences du compte" data-id="'+a.id+'">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
@@ -1966,6 +2009,7 @@ function renderTransactionsTable(){
     var sign = tx.type==='transfer' ? '' : (tx.type==='income' ? '+' : '−');
     var cls = tx.type==='transfer' ? '' : (tx.type==='income' ? 'pos' : 'neg');
     return '<div class="tx-card">'+
+      catIcon(tx.category)+
       '<div class="tx-card-main">'+
         '<div class="tx-card-title">'+(tx.recurringId?'<span class="rec-badge" title="Générée automatiquement par une récurrence">'+icon('repeat')+'</span>':'')+escapeHtml(tx.note||tx.category)+applePayBadge(tx)+'</div>'+
         '<div class="tx-card-meta"><span class="dot" style="background:'+accountColor(tx.accountId)+'"></span>'+escapeHtml(transactionAccountLabel(tx))+' · '+fmtDate(tx.date)+'</div>'+
@@ -1988,7 +2032,7 @@ function renderTransactionsTable(){
       return '<tr>'+
         '<td class="mono small">'+fmtDate(tx.date)+'</td>'+
         '<td><span class="dot" style="background:'+accountColor(tx.accountId)+';display:inline-block;margin-right:6px;"></span>'+escapeHtml(transactionAccountLabel(tx))+'</td>'+
-        '<td>'+(isUnsorted(tx) ? classifySelectHTML(tx) : '<span class="cat-chip">'+escapeHtml(tx.category)+'</span>')+'</td>'+
+        '<td>'+(isUnsorted(tx) ? classifySelectHTML(tx) : '<span class="cat-chip with-ico">'+catIcon(tx.category)+escapeHtml(tx.category)+'</span>')+'</td>'+
         '<td class="faint">'+(tx.recurringId?'<span class="rec-badge" title="Générée automatiquement par une récurrence">'+icon('repeat')+'</span>':'')+escapeHtml(tx.note||'—')+applePayBadge(tx)+'</td>'+
         transactionAmountHTML(tx)+
         '<td class="actions">'+
