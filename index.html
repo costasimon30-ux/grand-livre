@@ -268,6 +268,9 @@
   .unsorted-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;padding:16px 20px;margin-bottom:16px;border-left:2px solid var(--caramel);}
   .unsorted-banner strong{display:block;}
   .content[data-page="dashboard"]>.unsorted-banner{grid-column:1/-1;margin-bottom:0;}
+  .inbox-lines{margin:0 0 16px;padding-left:18px;color:var(--ink-soft);font-size:13px;}
+  .inbox-lines li{margin:5px 0;overflow-wrap:anywhere;}
+  .inbox-lines .warn{color:var(--caramel);}
   .check-row{display:flex;gap:10px;align-items:center;margin:0 0 8px;font-size:13px;}
   .check-row input{width:20px;height:20px;margin:0;flex:none;}
   .danger-zone{border-left:2px solid var(--clay);}
@@ -863,6 +866,198 @@ function classifySelectHTML(tx){
 }
 function applePayBadge(tx){ return isApplePay(tx) ? '<span class="pay-badge" title="Arrivé automatiquement depuis l’iPhone">Apple Pay</span>' : ''; }
 
+/* ---------- boîte de réception Apple Pay ----------
+   Le raccourci de l'iPhone dépose chaque paiement dans un petit fichier JSON
+   du dépôt de données, dossier apple-pay-inbox/ (à côté de grand-livre.json) :
+     {"montant":"12,50 €", "commercant":"Carrefour City", "carte":"Boursobank",
+      "date":"2026-12-05T10:42:00"}
+   Après chaque synchronisation réussie, l'app les transforme en dépenses. Le
+   nom du fichier sert d'identifiant : un paiement n'est jamais compté deux
+   fois, même si deux appareils le lisent en même temps.
+   Ordre prudent : le fichier n'est retiré de la boîte qu'à la synchronisation
+   suivante, une fois la dépense enregistrée dans le fichier de données de
+   GitHub. Si quelque chose coupe en route, le paiement attend et sera repris. */
+var INBOX_DIR = 'apple-pay-inbox';
+var INBOX_KEY = 'grand-livre-inbox-v1';
+var INBOX_BATCH = 40;   /* fichiers lus par passage, pour ne pas épuiser le quota GitHub */
+var inbox = {deletes:[], checkedAt:null, added:0, waiting:0, invalid:[], error:''};
+var inboxBusy = false;
+
+function loadInboxState(){
+  try{
+    var raw = JSON.parse(localStorage.getItem(INBOX_KEY)||'null');
+    if(raw && Array.isArray(raw.deletes)) inbox.deletes = raw.deletes.filter(function(d){ return d && typeof d.path==='string' && typeof d.sha==='string'; });
+  }catch(err){}
+}
+function saveInboxState(){
+  try{ localStorage.setItem(INBOX_KEY, JSON.stringify({deletes:inbox.deletes})); }catch(err){}
+}
+function inboxPath(){
+  var slash = sync.path.lastIndexOf('/');
+  return (slash===-1 ? '' : sync.path.slice(0, slash+1))+INBOX_DIR;
+}
+
+/* Montant tel que l'iPhone l'écrit : « 12,50 € », « 1 234,56 € », « −12,50 € »,
+   « 12.5 »… On garde la valeur absolue : c'est toujours une dépense. */
+function parseInboxAmount(value){
+  if(typeof value==='number') return Number.isFinite(value) ? Math.abs(value) : NaN;
+  var s = String(value==null?'':value).replace(/[^0-9,.]/g,'');
+  if(!/\d/.test(s)) return NaN;
+  var comma = s.lastIndexOf(','), dot = s.lastIndexOf('.');
+  if(comma!==-1 && dot!==-1){
+    /* les deux : le dernier est la virgule décimale, l'autre sépare les milliers */
+    s = comma > dot ? s.replace(/\./g,'').replace(',', '.') : s.replace(/,/g,'');
+  } else if(comma!==-1){
+    s = /,\d{1,2}$/.test(s) && s.indexOf(',')===comma ? s.replace(',', '.') : s.replace(/,/g,'');
+  } else if(dot!==-1){
+    if(!(/\.\d{1,2}$/.test(s) && s.indexOf('.')===dot)) s = s.replace(/\./g,'');
+  }
+  var n = parseFloat(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+/* Fichier de la boîte → paiement prêt pour addApplePayPayment(). */
+function parseInboxEntry(name, text){
+  var stem = String(name||'').replace(/\.json$/i,'');
+  var id = 'ap_'+stem.replace(/[^A-Za-z0-9_-]/g,'-').slice(0,90);
+  var data;
+  try{ data = JSON.parse(String(text||'').replace(/^﻿/,'')); }catch(err){ return null; }
+  if(!data || typeof data!=='object' || Array.isArray(data)) return null;
+  var date = typeof data.date==='string' ? data.date.trim().slice(0,10) : '';
+  if(!validDate(date)){
+    var m = stem.match(/^(\d{4})-?(\d{2})-?(\d{2})/);
+    date = m && validDate(m[1]+'-'+m[2]+'-'+m[3]) ? m[1]+'-'+m[2]+'-'+m[3] : todayStr();
+  }
+  return {
+    id:id,
+    amount:parseInboxAmount(data.montant!==undefined ? data.montant : data.amount),
+    merchant:String(data.commercant || data.commerçant || data.merchant || '').slice(0,120),
+    date:date
+  };
+}
+
+function ghListDir(path){
+  return fetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch)+'&nocache='+Date.now(), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
+    if(res.status===404) return [];
+    if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
+    return res.json().then(function(list){ return Array.isArray(list) ? list : []; });
+  });
+}
+function ghGetFileText(path){
+  return fetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
+    if(res.status===404) return null;
+    if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
+    return res.json().then(function(j){ return decodeB64(j.content||''); });
+  });
+}
+function ghDeleteFile(path, sha, message){
+  return fetch(contentsUrl(path), {
+    method:'DELETE',
+    headers:ghHeaders({'Content-Type':'application/json'}),
+    body:JSON.stringify({message:message, sha:sha, branch:sync.branch})
+  }).then(function(res){
+    /* déjà retiré (autre appareil) : c'est ce qu'on voulait */
+    if(res.ok || res.status===404) return true;
+    return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
+  });
+}
+/* Retire de la boîte les paiements déjà enregistrés dans le fichier de données. */
+function flushInboxDeletes(){
+  var todo = inbox.deletes.slice();
+  function next(){
+    if(!todo.length) return Promise.resolve();
+    var d = todo.shift();
+    return ghDeleteFile(d.path, d.sha, 'Grand Livre — paiement Apple Pay enregistré').then(function(){
+      inbox.deletes = inbox.deletes.filter(function(x){ return x.path!==d.path; });
+      saveInboxState();
+      return next();
+    });
+  }
+  return next();
+}
+function readInboxFiles(files){
+  var added = 0, waiting = 0, invalid = [], deletes = [];
+  function next(i){
+    if(i>=files.length) return Promise.resolve();
+    var f = files[i];
+    return ghGetFileText(f.path).then(function(text){
+      if(text===null) return next(i+1);
+      var p = parseInboxEntry(f.name, text);
+      var r = p ? addApplePayPayment(p) : 'invalid';
+      if(r==='added'){ added++; deletes.push({path:f.path, sha:f.sha}); }
+      else if(r==='duplicate') deletes.push({path:f.path, sha:f.sha});
+      else if(r==='no-account') waiting++;
+      else invalid.push(f.name);
+      return next(i+1);
+    });
+  }
+  return next(0).then(function(){ return {added:added, waiting:waiting, invalid:invalid, deletes:deletes}; });
+}
+/* Appelée après chaque synchronisation réussie. */
+function syncInbox(){
+  if(inboxBusy || !syncConfigured() || !navigator.onLine) return Promise.resolve(false);
+  inboxBusy = true;
+  return flushInboxDeletes().then(function(){
+    return ghListDir(inboxPath());
+  }).then(function(list){
+    var pending = inbox.deletes.map(function(d){ return d.path; });
+    var files = list.filter(function(f){
+      return f && f.type==='file' && /\.json$/i.test(f.name) && pending.indexOf(f.path)===-1;
+    }).sort(function(a,b){ return a.name<b.name?-1:1; }).slice(0, INBOX_BATCH);
+    return readInboxFiles(files);
+  }).then(function(r){
+    var waitingChanged = r.waiting!==inbox.waiting;
+    inbox.checkedAt = new Date().toISOString();
+    inbox.added = r.added; inbox.waiting = r.waiting; inbox.invalid = r.invalid; inbox.error = '';
+    inbox.deletes = inbox.deletes.concat(r.deletes.filter(function(d){
+      return !inbox.deletes.some(function(x){ return x.path===d.path; });
+    }));
+    saveInboxState();
+    if(r.added){
+      /* enregistré ici, puis envoyé à GitHub par la synchro que persist() déclenche ;
+         les fichiers seront retirés de la boîte à la fin de celle-ci */
+      persist();
+      refreshAfterSync();
+      showToast(r.added+' paiement'+(r.added>1?'s':'')+' Apple Pay ajouté'+(r.added>1?'s':'')+'.');
+    } else {
+      /* le bandeau « en attente du compte » apparaît ou disparaît */
+      if(waitingChanged) refreshAfterSync();
+      /* déjà connus et déjà sur GitHub : on peut vider tout de suite */
+      if(r.deletes.length) return flushInboxDeletes();
+    }
+    renderInboxStatus();
+    return true;
+  }).catch(function(err){
+    inbox.error = (err && err.message) || 'erreur inconnue';
+    renderInboxStatus();
+    return false;
+  }).then(function(ok){
+    inboxBusy = false;
+    renderInboxStatus();
+    return ok;
+  });
+}
+function inboxWaitingBannerHTML(){
+  if(!inbox.waiting || applePayAccount()) return '';
+  return '<div class="card unsorted-banner"><div><strong>'+inbox.waiting+' paiement'+(inbox.waiting>1?'s':'')+' Apple Pay en attente</strong>'+
+    '<span class="faint small">Indique le compte qui les reçoit : Comptes → modifier → « Reçoit les paiements Apple Pay ».</span></div>'+
+    '<button class="btn btn-primary btn-sm" data-act="nav" data-page="accounts">Choisir le compte</button></div>';
+}
+function renderInboxStatus(){
+  var el = document.getElementById('inbox-status');
+  if(!el) return;
+  var acc = applePayAccount(), lines = [];
+  lines.push('<li>Compte qui reçoit les paiements : <strong>'+(acc ? escapeHtml(acc.name) : 'aucun')+'</strong>'+(acc ? '' : ' — à choisir dans Comptes')+'</li>');
+  lines.push('<li>Boîte de réception : '+escapeHtml(sync.repo || 'dépôt de données')+' / '+escapeHtml(inboxPath())+'/</li>');
+  if(inbox.checkedAt) lines.push('<li>Dernière vérification : '+escapeHtml(fullTime(inbox.checkedAt))+(inbox.added ? ' · '+inbox.added+' ajouté'+(inbox.added>1?'s':'') : '')+'</li>');
+  if(inbox.deletes.length) lines.push('<li>'+inbox.deletes.length+' paiement'+(inbox.deletes.length>1?'s':'')+' enregistré'+(inbox.deletes.length>1?'s':'')+', retrait de la boîte à la prochaine synchro</li>');
+  if(inbox.waiting && !acc) lines.push('<li class="warn">'+inbox.waiting+' paiement'+(inbox.waiting>1?'s':'')+' en attente du choix du compte</li>');
+  if(inbox.invalid.length) lines.push('<li class="warn">Illisible'+(inbox.invalid.length>1?'s':'')+', laissé'+(inbox.invalid.length>1?'s':'')+' dans la boîte : '+inbox.invalid.map(escapeHtml).join(', ')+'</li>');
+  if(inbox.error) lines.push('<li class="warn">Dernière lecture impossible : '+escapeHtml(inbox.error)+'</li>');
+  el.innerHTML = syncConfigured()
+    ? '<ul class="inbox-lines">'+lines.join('')+'</ul>'
+    : '<p class="faint small" style="margin:0;">Configure d’abord la synchronisation : les paiements passent par ton dépôt privé.</p>';
+}
+
 /* ---------- compte charges ---------- */
 function createCharge(data){
   data.id = genId();
@@ -1235,6 +1430,7 @@ function renderDashboard(){
     '<div class="card stat-tile expense"><div class="hero-label">Dépenses ce mois-ci</div><div class="stat-value mono">-'+fmtMoney(expense)+'</div></div>'+
   '</div>';
 
+  html += inboxWaitingBannerHTML();
   html += unsortedBannerHTML(false);
   html += forecastHTML();
   html += '<div class="card chart-card"><h3>Évolution du solde — 6 derniers mois</h3>'+trendChartSVG()+'</div>';
@@ -2557,6 +2753,12 @@ function renderSettingsPage(){
         (state.popRelay ? '<button type="button" class="btn btn-ghost" data-act="pop-relay-test">Tester</button>' : '')+
       '</form>'+
     '</div>'+
+    '<div class="card card-pad settings-section">'+
+      '<h3>Paiements Apple Pay</h3>'+
+      '<p class="lead">Un raccourci de l’iPhone dépose chaque paiement Apple Pay dans ton dépôt privé ; l’app les ajoute à chaque synchronisation, sur le compte qui les reçoit.</p>'+
+      '<div id="inbox-status"></div>'+
+      '<div class="form-actions"><button class="btn btn-ghost" data-act="sync-now"'+(syncConfigured()?'':' disabled')+'>Vérifier maintenant</button></div>'+
+    '</div>'+
     '<div class="card card-pad settings-section danger-zone">'+
       '<h3>Repartir de zéro</h3>'+
       '<p class="lead">Efface tes finances sur tous tes appareils : comptes, transactions, récurrences, Compte Charge et budget. La collection Pop et les réglages restent. Une sauvegarde complète est faite juste avant.</p>'+
@@ -2567,6 +2769,7 @@ function renderSettingsPage(){
       '<p class="lead" style="margin-bottom:0;">'+state.accounts.length+' compte(s), '+state.transactions.length+' transaction(s), '+state.recurring.length+' récurrence(s), '+state.charges.length+' ligne(s) Compte Charge et '+state.pops.length+' Pop enregistrés dans ce navigateur.</p>'+
     '</div>';
   renderSyncPanel();
+  renderInboxStatus();
 }
 function renderSyncPanel(){
   var p = document.getElementById('sync-panel');
@@ -2934,6 +3137,8 @@ function syncNow(manual, attempt){
     prunePhotos();
     /* une saisie arrivée pendant l'envoi : on repart pour un tour */
     if(sync.dirty && attempt < 3) return syncNow(false, attempt+1);
+    /* données à jour sur GitHub : on peut relever la boîte Apple Pay */
+    syncInbox();
     return true;
   }).catch(function(err){
     sync.dirty = hadLocalChanges || sync.dirty;
@@ -3664,6 +3869,7 @@ document.addEventListener('error', function(e){
   img.remove();
 }, true);
 loadPhotoQueue();
+loadInboxState();
 document.getElementById('settings-btn').innerHTML = icon('gear');
 document.getElementById('menu-btn').innerHTML = icon('menu');
 loadSyncSettings();

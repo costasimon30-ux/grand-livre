@@ -273,3 +273,52 @@ test('only one account receives Apple Pay, even when two devices choose differen
  const x=setup(),y=setup();x.setApplePayAccount('a',true);y.now=()=>Date.now()+1000;y.setApplePayAccount('b',true);
  x.mergeRemoteIntoState(plain(y.dataPayload()));assert.equal(x.applePayAccount().id,'b');
 });
+test('inbox amounts are read in every format the iPhone may use',()=>{
+ const c=setup();
+ for(const [v,want] of [['12,50 €',12.5],['12.50',12.5],['−12,50 €',12.5],['-12.5',12.5],['1 234,56 €',1234.56],['1.234,56',1234.56],['1,234.56',1234.56],['1.234',1234],['1,234',1234],['€ 7',7],['0,99 €',0.99],[42.1,42.1],[-3,3]]) assert.equal(c.parseInboxAmount(v),want,String(v));
+ for(const v of ['','€','abc',null,NaN,Infinity]) assert.ok(Number.isNaN(c.parseInboxAmount(v)),String(v));
+});
+test('an inbox file becomes a payment whose id is its file name',()=>{
+ const c=setup();
+ const p=c.parseInboxEntry('20261205-104200-4821.json','{"montant":"12,50 €","commercant":"Carrefour City","carte":"Boursobank","date":"2026-12-05T10:42:00"}');
+ assert.deepEqual(plain(p),{id:'ap_20261205-104200-4821',amount:12.5,merchant:'Carrefour City',date:'2026-12-05'});
+ assert.equal(c.parseInboxEntry('20261130-090000.json','{"amount":3,"merchant":"Paul"}').date,'2026-11-30','date from the file name when missing');
+ assert.equal(c.parseInboxEntry('x y/z.json','{"montant":1}').id,'ap_x-y-z');
+ assert.equal(c.parseInboxEntry('a.json','not json'),null);assert.equal(c.parseInboxEntry('a.json','[1]'),null);
+ assert.equal(c.parseInboxEntry('nodate.json','{"montant":1}').date,c.todayStr());
+});
+function fakeGitHub(c,files){
+ const log=[];c.atob=s=>Buffer.from(s,'base64').toString('binary');c.btoa=s=>Buffer.from(s,'binary').toString('base64');c.navigator.onLine=true;
+ Object.assign(c.sync,{token:'tok',owner:'me',repo:'grand-livre-data',path:'grand-livre.json',branch:'main'});
+ c.fetch=async(url,opts={})=>{const path=decodeURIComponent(new URL(url).pathname.split('/contents/')[1]);const m=opts.method||'GET';log.push(m+' '+path);
+  const ok=(body,status=200)=>({ok:true,status,json:async()=>body,text:async()=>''});
+  if(m==='GET'&&path==='apple-pay-inbox') return ok([...files.keys()].map(p=>({type:'file',name:p.split('/')[1],path:p,sha:'sha-'+p})));
+  if(m==='GET'){const f=files.get(path);return f===undefined?{ok:false,status:404,text:async()=>''}:ok({content:Buffer.from(f).toString('base64')});}
+  if(m==='DELETE'){files.delete(path);return ok({});}
+  throw new Error('unexpected '+m);};
+ return log;
+}
+test('inbox payments are added, and their files are removed only at the next sync',async()=>{
+ const c=setup();c.setApplePayAccount('a',true);
+ const files=new Map([['apple-pay-inbox/20261205-104200-1.json','{"montant":"12,50 €","commercant":"Carrefour City","date":"2026-09-20T10:42:00"}'],['apple-pay-inbox/20261205-110000-2.json','{"montant":"4,20 €","commercant":"Paul"}']]);
+ const log=fakeGitHub(c,files);
+ assert.equal(await c.syncInbox(),true);
+ assert.equal(c.state.transactions.length,2);assert.ok(c.state.transactions.every(t=>t.source==='applepay'&&t.accountId==='a'));
+ assert.equal(files.size,2,'files stay until the data file is on GitHub');assert.equal(c.inbox.deletes.length,2);
+ assert.ok(!log.some(l=>l.startsWith('DELETE')));
+ assert.equal(await c.syncInbox(),true);
+ assert.equal(files.size,0);assert.equal(c.inbox.deletes.length,0);assert.equal(c.state.transactions.length,2,'read twice, counted once');
+});
+test('two devices reading the same payment count it once; without an Apple Pay account it waits; unreadable files stay',async()=>{
+ const a=setup(),b=setup();a.setApplePayAccount('a',true);b.setApplePayAccount('a',true);
+ const body='{"montant":"9,90 €","commercant":"Fnac"}';
+ const fa=new Map([['apple-pay-inbox/p1.json',body]]),fb=new Map([['apple-pay-inbox/p1.json',body]]);
+ fakeGitHub(a,fa);fakeGitHub(b,fb);await a.syncInbox();await b.syncInbox();
+ a.mergeRemoteIntoState(plain(b.dataPayload()));assert.equal(a.state.transactions.length,1);
+ const c=setup();const fc=new Map([['apple-pay-inbox/p2.json',body],['apple-pay-inbox/bad.json','oops']]);fakeGitHub(c,fc);
+ await c.syncInbox();assert.equal(c.state.transactions.length,0);assert.equal(c.inbox.waiting,1);assert.deepEqual(plain(c.inbox.invalid),['bad.json']);assert.equal(fc.size,2);
+ c.setApplePayAccount('a',true);await c.syncInbox();assert.equal(c.state.transactions.length,1);
+ await c.syncInbox();assert.equal(fc.size,1,'only the unreadable file remains');assert.ok(fc.has('apple-pay-inbox/bad.json'));
+ c.deleteTransaction('ap_p2');fc.set('apple-pay-inbox/p2.json',body);await c.syncInbox();await c.syncInbox();
+ assert.equal(c.state.transactions.length,0,'a payment deleted by hand never comes back');assert.ok(!fc.has('apple-pay-inbox/p2.json'));
+});
