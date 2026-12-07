@@ -464,3 +464,28 @@ test('Siri summary speaks the daily allowance, the balance and the meal card',()
  s=c.siriSummary('2026-09-27');assert.match(s.phrase,/Pluxee : carte inutilisable aujourd’hui, c’est dimanche\./);
  assert.equal(c.siriPath(),'resume-siri.json');c.sync.path='data/grand-livre.json';assert.equal(c.siriPath(),'data/resume-siri.json');
 });
+test('what I owe my partner: advances add up, repayments subtract, and a repayment can leave my account',()=>{
+ const c=setup();let n=0;c.genId=()=> 'id'+(++n);
+ assert.equal(c.owedBalance(),0);assert.equal(c.owedSummaryText(),'Je ne dois rien à ma compagne');
+ assert.equal(c.addOwed('debt',42.5,'  Courses   test ','2026-09-20'),true);assert.equal(c.addOwed('debt',18,'','2026-09-21'),true);
+ assert.equal(c.owedBalance(),60.5);assert.equal(c.state.debts[1].label,'Courses test');assert.equal(c.state.debts[0].label,undefined);
+ assert.equal(c.addOwed('debt',-5,'','2026-09-21'),true,'sign ignored');assert.equal(c.owedBalance(),65.5);
+ assert.equal(c.addOwed('debt',0,'','2026-09-21'),false);assert.equal(c.addOwed('debt',5,'','2026-02-30'),false);
+ const before=c.accountBalance(c.state.accounts[0]);
+ assert.equal(c.addOwed('repay',50,'virement','2026-09-22','a'),true);
+ const rep=c.state.debts.find(d=>d.type==='repay');assert.ok(rep.txId);const t=c.state.transactions.find(x=>x.id===rep.txId);
+ assert.deepEqual({type:t.type,amount:t.amount,category:t.category,note:t.note},{type:'expense',amount:50,category:'Remboursement',note:'Remboursement à ma compagne : virement'});
+ assert.equal(c.accountBalance(c.state.accounts[0]),before-50);assert.equal(c.owedBalance(),15.5);assert.equal(c.owedSummaryText(),'Je dois 15,50 € à ma compagne'.replace(/ /g,c.fmtMoney(1).includes(' ')?' ':' ').replace('15,50 €',c.fmtMoney(15.5)));
+ assert.equal(c.addOwed('repay',10,'','2026-09-22'),true,'repayment without touching my accounts');assert.equal(c.state.transactions.length,1);
+ assert.equal(c.deleteOwed(rep.id),true);assert.equal(c.state.transactions.length,0,'its expense goes too');assert.ok(c.tombs('transactions')[rep.txId]);assert.ok(c.tombs('debts')[rep.id]);
+ assert.equal(c.owedBalance(),55.5);
+ const data=plain(c.dataPayload());assert.doesNotThrow(()=>c.validatePayload(data,true));
+ assert.throws(()=>c.validatePayload({...data,debts:[{id:'x',type:'gift',amount:5,date:'2026-09-01',updatedAt:1}]},true));
+ const legacy={...data};delete legacy.debts;assert.deepEqual(plain(c.validatePayload(legacy,true).debts),[]);
+});
+test('debts sync between devices and a deletion is not undone',()=>{
+ const a=setup(),b=setup();a.genId=()=> 'd1';a.addOwed('debt',30,'Resto','2026-09-20');a.state.debts[0].updatedAt=1;
+ b.mergeRemoteIntoState(plain(a.dataPayload()));assert.equal(b.owedBalance(),30);
+ assert.notEqual(b.signature(plain(b.dataPayload())),b.signature({...plain(b.dataPayload()),debts:[]}),'debts count in the signature');
+ b.deleteOwed('d1');a.mergeRemoteIntoState(plain(b.dataPayload()));assert.equal(a.owedBalance(),0);assert.equal(a.state.debts.length,0);
+});
