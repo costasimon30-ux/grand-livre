@@ -268,6 +268,27 @@
   .unsorted-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;padding:16px 20px;margin-bottom:16px;border-left:2px solid var(--caramel);}
   .unsorted-banner strong{display:block;}
   .content[data-page="dashboard"]>.unsorted-banner{grid-column:1/-1;margin-bottom:0;}
+  /* classer en un geste */
+  .quick-classify{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center;}
+  .qc-chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:3px 10px 3px 3px;border:1px solid var(--line);border-radius:999px;background:var(--bg-sunken);color:var(--ink);font-size:12px;font-weight:600;}
+  .qc-chip .cat-ico{width:28px;height:28px;border-radius:999px;font-size:14px;}
+  .qc-chip:active{transform:scale(.96);}
+  @media(hover:hover){.qc-chip:hover{border-color:var(--forest);}}
+  .quick-classify .classify{min-height:36px;border-radius:999px;padding:6px 12px;}
+  .tx-card-classify{grid-column:1/-1;margin-top:-4px;}
+  .tx-card-classify .quick-classify{margin-top:0;}
+  /* rappel d'expiration des jetons */
+  .token-banner{border-left-color:var(--caramel);}
+  .token-banner .backup-text>span{display:block;}
+  .token-banner.is-expired{border-left-color:var(--clay);}
+  .token-banner.is-expired strong{color:var(--clay);}
+  /* tirer pour synchroniser */
+  html{overscroll-behavior-y:none;}
+  .ptr{position:fixed;left:50%;white-space:nowrap;top:calc(76px + env(safe-area-inset-top));z-index:45;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--bg-raised);color:var(--ink);border:1px solid var(--edge,var(--line));box-shadow:var(--shadow-2,0 8px 24px #0005);font-size:12px;font-weight:700;opacity:0;transform:translate(-50%,-40px);pointer-events:none;transition:opacity 160ms ease;}
+  .ptr-ico{display:inline-block;font-size:14px;transition:transform 120ms linear;}
+  .ptr.armed{color:var(--forest);}
+  .ptr.busy .ptr-ico{animation:ptr-spin 800ms linear infinite;}
+  @keyframes ptr-spin{to{transform:rotate(360deg);}}
   /* plafond par jour d'une carte restaurant */
   .limit-card{grid-column:1/-1;padding:20px 24px;margin-bottom:16px;border-left:3px solid var(--acc,var(--forest));
     background-image:linear-gradient(120deg,color-mix(in srgb,var(--acc,var(--forest)) 18%,transparent),transparent 70%);}
@@ -516,6 +537,7 @@
       <div class="topbar-actions"><p class="page-description">Tous tes comptes.<br>Une seule vue.</p><button class="btn btn-primary" id="quick-add" data-act="quick-add"></button></div>
     </header>
     <div class="banner" id="db-banner" hidden></div>
+    <div class="backup-banner token-banner" id="token-banner" role="status" hidden></div>
     <div class="backup-banner" id="backup-banner" hidden>
       <div class="backup-text">
         <strong id="backup-title">Pense à sauvegarder tes données</strong>
@@ -527,6 +549,7 @@
       </div>
     </div>
     <div class="content" id="content"></div>
+    <div class="ptr" id="ptr" aria-hidden="true"><span class="ptr-ico">↓</span><span id="ptr-text">Tire pour synchroniser</span></div>
   </main>
 </div>
 
@@ -1147,12 +1170,35 @@ function classifyTransaction(id, category){
 }
 function toastName(tx){ return tx.merchant || tx.note || 'Dépense'; }
 
+/* Les catégories de dépense que tu utilises le plus ces 4 derniers mois
+   (à défaut, depuis toujours), complétées par la liste de base. */
+function topExpenseCategories(n){
+  var since = addDays(todayStr(), -120), recent = {}, all = {};
+  state.transactions.forEach(function(t){
+    if(t.type!=='expense' || !t.category || t.category===UNSORTED) return;
+    all[t.category] = (all[t.category]||0)+1;
+    if(t.date>=since) recent[t.category] = (recent[t.category]||0)+1;
+  });
+  var ranked = Object.keys(all).sort(function(a,b){
+    return ((recent[b]||0)-(recent[a]||0)) || (all[b]-all[a]) || a.localeCompare(b,'fr');
+  });
+  return uniq(ranked.concat(EXPENSE_CATS)).slice(0, n||4);
+}
+/* Une dépense « À classer » : un toucher sur une des catégories proposées,
+   ou le menu « Autre… » pour toutes les autres. */
 function classifySelectHTML(tx){
-  var cats = allExpenseCategories().filter(function(c){ return c!==UNSORTED; });
-  return '<select class="classify" data-classify="'+tx.id+'" aria-label="Classer '+escapeHtml(tx.note||'cette dépense')+'">'+
-    '<option value="">À classer…</option>'+
-    cats.map(function(c){ return '<option value="'+escapeHtml(c)+'">'+escapeHtml(c)+'</option>'; }).join('')+
-  '</select>';
+  var quick = topExpenseCategories(4);
+  var cats = allExpenseCategories().filter(function(c){ return c!==UNSORTED && quick.indexOf(c)===-1; });
+  var label = escapeHtml(tx.merchant||tx.note||'cette dépense');
+  return '<div class="quick-classify" role="group" aria-label="Classer '+label+'">'+
+    quick.map(function(c){
+      return '<button type="button" class="qc-chip" data-act="quick-classify" data-id="'+tx.id+'" data-cat="'+escapeHtml(c)+'">'+catIcon(c)+'<span>'+escapeHtml(c)+'</span></button>';
+    }).join('')+
+    '<select class="classify" data-classify="'+tx.id+'" aria-label="Autre catégorie pour '+label+'">'+
+      '<option value="">Autre…</option>'+
+      cats.map(function(c){ return '<option value="'+escapeHtml(c)+'">'+escapeHtml(c)+'</option>'; }).join('')+
+    '</select>'+
+  '</div>';
 }
 function applePayBadge(tx){ return isApplePay(tx) ? '<span class="pay-badge" title="Arrivé automatiquement depuis l’iPhone">Apple Pay'+(tx.card ? ' · '+escapeHtml(tx.card) : '')+'</span>' : ''; }
 
@@ -2203,7 +2249,7 @@ function renderTransactionsTable(){
       '<div class="tx-card-main">'+
         '<div class="tx-card-title">'+(tx.recurringId?'<span class="rec-badge" title="Générée automatiquement par une récurrence">'+icon('repeat')+'</span>':'')+escapeHtml(tx.note||tx.category)+applePayBadge(tx)+'</div>'+
         '<div class="tx-card-meta"><span class="dot" style="background:'+accountColor(tx.accountId)+'"></span>'+escapeHtml(transactionAccountLabel(tx))+' · '+fmtDate(tx.date)+'</div>'+
-        (isUnsorted(tx) ? classifySelectHTML(tx) : (tx.note ? '<span class="cat-chip">'+escapeHtml(tx.category)+'</span>' : ''))+
+        (!isUnsorted(tx) && tx.note ? '<span class="cat-chip">'+escapeHtml(tx.category)+'</span>' : '')+
       '</div>'+
       '<div class="tx-card-side">'+
         '<div class="amt mono '+cls+'">'+sign+fmtMoney(tx.amount)+'</div>'+
@@ -2212,6 +2258,7 @@ function renderTransactionsTable(){
           '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="del-tx" data-id="'+tx.id+'" aria-label="Supprimer">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
         '</div>'+
       '</div>'+
+      (isUnsorted(tx) ? '<div class="tx-card-classify">'+classifySelectHTML(tx)+'</div>' : '')+
     '</div>';
   }).join('')+'</div>';
   card.innerHTML = cards+'<div class="table-wrap tx-table"><table><thead><tr>'+
@@ -3160,6 +3207,13 @@ function renderSyncPanel(){
         '<input id="sy-token" name="token" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="'+escapeHtml(sync.token)+'" placeholder="github_pat_…">'+
         '<span class="faint small">Jeton à portée restreinte : accès au seul dépôt de données, permission « Contents » en lecture et écriture. À coller sur chaque appareil.</span>'+
       '</div>'+
+      '<div class="field-grid">'+
+        '<div class="field"><label for="sy-token-exp">Expiration de ce jeton</label>'+
+          '<input id="sy-token-exp" name="tokenExpires" type="date" value="'+escapeHtml(sync.tokenExpires||'')+'"></div>'+
+        '<div class="field"><label for="sy-shortcut-exp">Expiration du jeton du raccourci Apple Pay</label>'+
+          '<input id="sy-shortcut-exp" name="shortcutExpires" type="date" value="'+escapeHtml(sync.shortcutExpires||'')+'"></div>'+
+      '</div>'+
+      '<p class="faint small" style="margin:-4px 0 14px;">Facultatif. La date figure sur github.com → Settings → Developer settings → Fine-grained tokens. Deux semaines avant, un bandeau te prévient sur cet appareil. Pour renouveler : ouvre le jeton, « Regenerate token », puis colle le nouveau ici ou dans le raccourci, et mets la nouvelle date.</p>'+
       '<div class="form-actions" style="flex-wrap:wrap;">'+
         '<button type="submit" class="btn btn-primary">Enregistrer</button>'+
         '<button type="button" class="btn btn-ghost" data-act="sync-now"'+(syncConfigured()?'':' disabled')+'>Synchroniser maintenant</button>'+
@@ -3312,6 +3366,8 @@ function loadSyncSettings(){
       sync.sha = s.sha || null;
       sync.lastSyncAt = s.lastSyncAt || null;
       sync.dirty = !!s.dirty;
+      sync.tokenExpires = validDate(s.tokenExpires) ? s.tokenExpires : '';
+      sync.shortcutExpires = validDate(s.shortcutExpires) ? s.shortcutExpires : '';
     }
   }catch(err){ /* stockage indisponible : on reste en mode local */ }
   sync.status = syncConfigured() ? 'idle' : 'off';
@@ -3320,7 +3376,8 @@ function saveSyncSettings(){
   try{
     localStorage.setItem(SYNC_KEY, JSON.stringify({
       token:sync.token, owner:sync.owner, repo:sync.repo, path:sync.path,
-      branch:sync.branch, sha:sync.sha, lastSyncAt:sync.lastSyncAt, dirty:sync.dirty
+      branch:sync.branch, sha:sync.sha, lastSyncAt:sync.lastSyncAt, dirty:sync.dirty,
+      tokenExpires:sync.tokenExpires||'', shortcutExpires:sync.shortcutExpires||''
     }));
   }catch(err){ /* rien à faire : la synchro repartira au prochain chargement */ }
 }
@@ -3600,7 +3657,39 @@ function shouldRemindBackup(){
   var since = daysSince(m.lastExportAt);
   return since !== null && since >= REMIND_AFTER_DAYS;
 }
+/* Jetons GitHub qui expirent dans 14 jours ou moins (ou déjà expirés). */
+var TOKEN_WARN_DAYS = 14;
+function tokenExpiryWarnings(today){
+  today = today || todayStr();
+  var list = [];
+  [['tokenExpires','Le jeton GitHub de l’app'],['shortcutExpires','Le jeton du raccourci Apple Pay']].forEach(function(k){
+    var d = sync[k[0]];
+    if(!d || !validDate(d)) return;
+    var days = Math.round((new Date(d+'T00:00:00') - new Date(today+'T00:00:00'))/86400000);
+    if(days <= TOKEN_WARN_DAYS) list.push({key:k[0], label:k[1], date:d, days:days});
+  });
+  return list;
+}
+function tokenWarningText(w){
+  if(w.days < 0) return w.label+' a expiré le '+fmtDate(w.date)+'.';
+  if(w.days === 0) return w.label+' expire aujourd’hui.';
+  return w.label+' expire '+(w.days===1 ? 'demain' : 'dans '+w.days+' jours')+' ('+fmtDate(w.date)+').';
+}
+function renderTokenBanner(){
+  var el = document.getElementById('token-banner');
+  if(!el) return;
+  var list = tokenExpiryWarnings();
+  if(!list.length){ el.hidden = true; el.innerHTML = ''; return; }
+  var expired = list.some(function(w){ return w.days<0; });
+  el.className = 'backup-banner token-banner'+(expired?' is-expired':'');
+  el.innerHTML = '<div class="backup-text"><strong>'+(expired ? 'Jeton GitHub expiré' : 'Jeton GitHub à renouveler bientôt')+'</strong>'+
+    list.map(function(w){ return '<span>'+escapeHtml(tokenWarningText(w))+'</span>'; }).join('')+
+    '<span class="faint small">'+(list.some(function(w){return w.key==='shortcutExpires';}) ? 'Sans jeton valide, les paiements Apple Pay n’arrivent plus. ' : 'Sans jeton valide, la synchronisation s’arrête. ')+'Renouvelle-le sur github.com, puis mets la nouvelle date dans les réglages.</span></div>'+
+    '<div class="backup-actions"><button class="btn btn-primary btn-sm" data-act="token-settings">Voir les réglages</button></div>';
+  el.hidden = false;
+}
 function renderBackupBanner(){
+  renderTokenBanner();
   var el = document.getElementById('backup-banner');
   if(!el) return;
   if(!shouldRemindBackup()){ el.hidden = true; return; }
@@ -4019,6 +4108,12 @@ function handleAction(btn, act){
     }
   }
   else if(act==='sync-now'){ syncNow(true); }
+  else if(act==='quick-classify'){
+    if(classifyTransaction(btn.getAttribute('data-id'), btn.getAttribute('data-cat'))){
+      if(state.page==='transactions') renderTransactionsPage(); else renderPageShell();
+    }
+  }
+  else if(act==='token-settings'){ navigateTo('settings'); setTimeout(function(){ var f=document.getElementById('sy-token-exp'); if(f && f.scrollIntoView) f.scrollIntoView({block:'center'}); }, 80); }
   else if(act==='sync-forget'){
     if(armed.has('sync-forget')){
       armed.delete('sync-forget');
@@ -4134,7 +4229,11 @@ document.addEventListener('submit', function(e){
     sync.branch = (f.get('branch')||'').trim() || 'main';
     var newToken = (f.get('token')||'').trim();
     if(newToken !== sync.token){ sync.token = newToken; sync.sha = null; }
+    var exp1 = String(f.get('tokenExpires')||''), exp2 = String(f.get('shortcutExpires')||'');
+    sync.tokenExpires = validDate(exp1) ? exp1 : '';
+    sync.shortcutExpires = validDate(exp2) ? exp2 : '';
     saveSyncSettings();
+    renderTokenBanner();
     if(!syncConfigured()){
       setSyncStatus('off','');
       renderSettingsPage();
@@ -4263,6 +4362,59 @@ window.addEventListener('online', function(){
 document.addEventListener('visibilitychange', function(){
   if(!document.hidden && syncConfigured() && navigator.onLine) syncNow();
 });
+
+/* ---------- tirer pour synchroniser ----------
+   En haut de la page, tirer vers le bas puis relâcher lance une synchronisation
+   (comme dans Mail). Le rebond natif de Safari est coupé en CSS pour ne pas
+   recharger toute la page à la place. */
+var PTR_THRESHOLD = 72;
+var ptr = {startY:null, dist:0, active:false};
+function ptrBlocked(target){
+  return menuOpen() || !!document.querySelector('.modal-overlay:not([hidden])') ||
+    !!(target && target.closest && target.closest('input,select,textarea,.modal-overlay,.nav-menu'));
+}
+function ptrShow(dist, text, armedState){
+  var el = document.getElementById('ptr'); if(!el) return;
+  var shift = Math.min(dist, 110);
+  el.style.transform = 'translate(-50%,'+(shift*0.6 - 40)+'px)';
+  el.style.opacity = Math.min(1, dist/40);
+  el.classList.toggle('armed', !!armedState);
+  el.querySelector('.ptr-ico').style.transform = 'rotate('+(armedState ? 180 : Math.min(180, dist/PTR_THRESHOLD*180))+'deg)';
+  document.getElementById('ptr-text').textContent = text;
+}
+function ptrHide(){
+  var el = document.getElementById('ptr'); if(!el) return;
+  el.classList.remove('armed','busy'); el.style.opacity = 0; el.style.transform = 'translate(-50%,-40px)';
+}
+function ptrRelease(){
+  var go = ptr.active && ptr.dist >= PTR_THRESHOLD;
+  ptr.startY = null; ptr.active = false; ptr.dist = 0;
+  if(!go){ ptrHide(); return; }
+  if(!syncConfigured()){
+    ptrHide();
+    showToast("La synchronisation n'est pas encore configurée (Réglages).", true);
+    return;
+  }
+  var el = document.getElementById('ptr');
+  el.classList.add('busy'); ptrShow(PTR_THRESHOLD, 'Synchronisation…', true);
+  Promise.resolve(syncNow(true)).then(function(){
+    ptrShow(PTR_THRESHOLD, sync.status==='error' ? 'Échec de la synchronisation' : 'À jour', true);
+    setTimeout(ptrHide, 900);
+  }, function(){ setTimeout(ptrHide, 300); });
+}
+document.addEventListener('touchstart', function(e){
+  if(e.touches.length!==1 || (window.scrollY||0) > 0 || ptrBlocked(e.target)){ ptr.startY = null; return; }
+  ptr.startY = e.touches[0].clientY; ptr.dist = 0; ptr.active = false;
+}, {passive:true});
+document.addEventListener('touchmove', function(e){
+  if(ptr.startY===null) return;
+  var dy = e.touches[0].clientY - ptr.startY;
+  if(dy <= 0 || (window.scrollY||0) > 0){ if(ptr.active) ptrHide(); ptr.active = false; ptr.dist = 0; return; }
+  ptr.active = true; ptr.dist = dy;
+  ptrShow(dy, dy >= PTR_THRESHOLD ? 'Relâche pour synchroniser' : 'Tire pour synchroniser', dy >= PTR_THRESHOLD);
+}, {passive:true});
+document.addEventListener('touchend', function(){ if(ptr.startY!==null) ptrRelease(); }, {passive:true});
+document.addEventListener('touchcancel', function(){ ptr.startY = null; ptr.active = false; ptrHide(); }, {passive:true});
 
 /* ---------- boot ---------- */
 /* Photo de suggestion introuvable (lien mort chez l'hébergeur) : on montre
