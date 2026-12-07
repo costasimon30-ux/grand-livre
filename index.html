@@ -268,6 +268,27 @@
   .unsorted-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;padding:16px 20px;margin-bottom:16px;border-left:2px solid var(--caramel);}
   .unsorted-banner strong{display:block;}
   .content[data-page="dashboard"]>.unsorted-banner{grid-column:1/-1;margin-bottom:0;}
+  /* reste à vivre */
+  .allow-card{grid-column:1/-1;padding:20px 24px;margin-bottom:16px;border-left:3px solid var(--forest);}
+  .allow-card.level-orange{border-left-color:var(--caramel);}
+  .allow-card.level-red{border-left-color:var(--clay);}
+  .content[data-page="dashboard"]>.allow-card,.content[data-page="dashboard"]>.subs-card{margin-bottom:0;}
+  .allow-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:8px 0 10px;}
+  .allow-big{font-size:30px;font-weight:800;line-height:1.1;}
+  .allow-sub{color:var(--ink-soft);}
+  .allow-note{margin:0;color:var(--ink-soft);font-size:12px;}
+  .allow-pace{display:flex;gap:8px;align-items:baseline;margin:8px 0 0;font-size:12px;}
+  .pace-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--forest);transform:translateY(1px);}
+  .pace-dot.orange{background:var(--caramel);} .pace-dot.red{background:var(--clay);}
+  /* abonnements détectés */
+  .subs-card{padding:20px 24px;margin-bottom:16px;}
+  .subs-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);}
+  .subs-main{display:flex;flex-direction:column;min-width:0;}
+  .subs-main strong{overflow-wrap:anywhere;}
+  .subs-card h3{font-size:13px;margin-bottom:10px;}
+  .subs-actions{grid-column:1/-1;display:flex;gap:8px;}
+  .subs-actions .btn{flex:1;}
+  @media(min-width:700px){.subs-row{grid-template-columns:auto minmax(0,1fr) auto;}.subs-actions{grid-column:auto;}.subs-actions .btn{flex:none;}}
   /* classer en un geste */
   .quick-classify{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center;}
   .qc-chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:3px 10px 3px 3px;border:1px solid var(--line);border-radius:999px;background:var(--bg-sunken);color:var(--ink);font-size:12px;font-weight:600;}
@@ -664,7 +685,8 @@ var state = {
   festive:'auto',      /* thème de Noël : 'auto' (1er décembre – 6 janvier), 'on' ou 'off' */
   popRelay:'',         /* adresse du relais de recherche eBay, propre à l'appareil */
   theme:'dark',
-  recGroupBy:'category'   /* 'category' | 'account' — préférence d'affichage, propre à l'appareil */
+  recGroupBy:'category',  /* 'category' | 'account' — préférence d'affichage, propre à l'appareil */
+  subsIgnored:[]          /* abonnements détectés que tu as choisi d'ignorer (sur cet appareil) */
 };
 var armed = new Set();
 
@@ -1603,6 +1625,169 @@ function forecastHTML(){
     '<p class="faint small rec-note">'+f.count+' opération(s) connue(s) à venir : saisies futures et récurrences actives. Hors dépenses non saisies et lignes « Compte Charge ».</p></section>';
 }
 
+/* ---------- reste à vivre ----------
+   Combien tu peux dépenser par jour sur ton compte courant (le compte par
+   défaut des paiements Apple Pay, sinon tous les comptes) jusqu'à la
+   prochaine paie : la prochaine échéance d'un revenu récurrent sur ce compte,
+   sinon la fin du mois. On part du solde du jour, on retire ce qui est déjà
+   prévu d'ici là (saisies futures, récurrences), et on divise par les jours
+   restants. Le rythme compare tes dépenses du quotidien depuis la dernière
+   paie à ce montant. */
+function dayDiff(a, b){ return Math.round((new Date(b+'T00:00:00') - new Date(a+'T00:00:00'))/86400000); }
+function dailyAllowance(today){
+  today = today || todayStr();
+  if(!state.accounts.length) return null;
+  var main = applePayAccount();
+  var ids = main ? [main.id] : state.accounts.map(function(a){ return a.id; });
+  function onScope(id){ return ids.indexOf(id)!==-1; }
+  var y = Number(today.slice(0,4)), m = Number(today.slice(5,7));
+  var monthEnd = today.slice(0,7)+'-'+pad2(daysInMonth(y,m));
+  var rules = (state.recurring||[]).filter(function(r){ return r.active && state.accounts.some(function(a){ return a.id===r.accountId; }); });
+  var payday = null, prevPay = null;
+  rules.forEach(function(r){
+    if(r.type!=='income' || !onScope(r.accountId)) return;
+    var next = nextRuleOccurrence(r, today);
+    if(next && dayDiff(today,next)<=62 && (!payday || next<payday)) payday = next;
+    var past = ruleOccurrencesUpTo(r, today);
+    var last = past.length ? past[past.length-1] : null;
+    if(last && (!prevPay || last>prevPay)) prevPay = last;
+  });
+  var end = payday || monthEnd;
+  var days = payday ? dayDiff(today, payday) : dayDiff(today, monthEnd)+1;
+  if(days < 1) days = 1;
+  var balance = 0;
+  state.accounts.forEach(function(a){ if(onScope(a.id)) balance += cents(accountBalance(a)); });
+  var planned = 0, plannedCount = 0;
+  state.transactions.forEach(function(t){
+    if(t.date<=today || (payday ? t.date>=payday : t.date>end)) return;
+    var v = 0; ids.forEach(function(id){ v += cents(accountAmount(t, id)); });
+    if(v){ planned += v; plannedCount++; }
+  });
+  rules.forEach(function(r){
+    if(!onScope(r.accountId)) return;
+    ruleOccurrencesUpTo(r, end).forEach(function(d){
+      if(d<=today || (payday && d>=payday) || recurringCovered(r, d)) return;
+      planned += r.type==='income' ? cents(r.amount) : -cents(r.amount); plannedCount++;
+    });
+  });
+  var available = balance + planned;
+  var perDay = Math.floor(available/days)/100;
+  /* rythme : dépenses du quotidien (hors récurrences) depuis la dernière paie */
+  var start = prevPay && dayDiff(prevPay, today)<=62 ? prevPay : today.slice(0,7)+'-01';
+  var elapsed = dayDiff(start, today)+1, spent = 0;
+  state.transactions.forEach(function(t){
+    if(t.type!=='expense' || t.recurringId || !onScope(t.accountId) || t.date<start || t.date>today) return;
+    spent += cents(t.amount);
+  });
+  var pace = elapsed>=3 ? Math.round(spent/elapsed)/100 : null;
+  var level = available<=0 ? 'red' : (pace===null || pace<=perDay ? 'green' : (pace<=perDay*1.25 ? 'orange' : 'red'));
+  return {account:main, end:end, payday:payday, days:days, balance:balance/100, planned:planned/100, plannedCount:plannedCount,
+    available:available/100, perDay:perDay, pace:pace, level:level,
+    projected: pace===null ? null : Math.round(available - pace*100*days)/100};
+}
+function allowanceHTML(){
+  var x = dailyAllowance();
+  if(!x) return '';
+  var until = x.payday ? 'jusqu’à la paie du '+fmtDayShort(x.payday) : 'jusqu’au '+fmtDayShort(x.end)+' (fin du mois)';
+  var big = x.available<=0 ? '<span class="allow-big mono neg">0,00 €</span><span class="allow-sub">par jour : ton solde prévu est déjà à '+fmtMoney(x.available)+'</span>'
+    : '<span class="allow-big mono">'+fmtMoney(x.perDay)+'</span><span class="allow-sub">par jour '+escapeHtml(until)+' ('+x.days+' jour'+(x.days>1?'s':'')+')</span>';
+  var detail = 'Solde '+fmtMoney(x.balance)+(x.plannedCount ? ' · '+(x.planned<0?'−':'+')+fmtMoney(Math.abs(x.planned))+' déjà prévu'+(x.planned<0?'s':'')+' d’ici là' : '')+' · '+fmtMoney(Math.max(0,x.available))+' à répartir';
+  var paceLine = '';
+  if(x.pace!==null && x.available>0){
+    var words = {green:'Ton rythme est bon', orange:'Un peu au-dessus du rythme', red:'Au-dessus du rythme'}[x.level];
+    paceLine = '<p class="allow-pace"><span class="pace-dot '+x.level+'"></span>'+words+' : tu dépenses '+fmtMoney(x.pace)+' par jour en moyenne'+
+      (x.level!=='green' && x.projected!==null ? '. À ce rythme, tu finirais à '+fmtMoney(x.projected)+' le '+fmtDayShort(x.end).replace(/\.$/,'')+'.' : '.')+'</p>';
+  }
+  return '<div class="card allow-card level-'+x.level+'">'+
+    '<div class="hero-label">Reste à vivre'+(x.account ? ' · '+escapeHtml(x.account.name) : ' · tous les comptes')+'</div>'+
+    '<div class="allow-main">'+big+'</div>'+
+    '<p class="allow-note">'+detail+'</p>'+paceLine+
+  '</div>';
+}
+function fmtDayShort(iso){
+  return new Intl.DateTimeFormat('fr-FR',{weekday:'short',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00'));
+}
+
+/* ---------- abonnements détectés ----------
+   Les dépenses qui reviennent chaque mois chez le même commerçant pour le même
+   montant (à 3 % ou 50 centimes près) et ne sont pas encore une récurrence.
+   Les paiements Apple Pay sont laissés de côté : ils arrivent déjà tout seuls,
+   une récurrence les compterait deux fois. */
+function subscriptionKey(t){ return merchantKey(t.merchant || t.note || ''); }
+function sameAmount(a, b){ return Math.abs(a-b) <= Math.max(0.5, Math.max(a,b)*0.03); }
+function detectSubscriptions(today){
+  today = today || todayStr();
+  var groups = Object.create(null);
+  state.transactions.forEach(function(t){
+    if(t.type!=='expense' || t.recurringId || isApplePay(t) || t.date>today) return;
+    var key = subscriptionKey(t);
+    if(!key) return;
+    (groups[key] = groups[key] || []).push(t);
+  });
+  var rules = state.recurring || [];
+  var out = [];
+  Object.keys(groups).forEach(function(key){
+    if(state.subsIgnored.indexOf(key)!==-1) return;
+    var list = groups[key].slice().sort(function(a,b){ return a.date<b.date?-1:1; });
+    var last = list[list.length-1];
+    /* la plus longue suite mensuelle qui finit sur le dernier paiement */
+    var run = [last];
+    for(var i=list.length-2;i>=0;i--){
+      var gap = dayDiff(list[i].date, run[0].date);
+      if(gap < 20) continue;
+      if(gap > 40 || !sameAmount(list[i].amount, last.amount)) break;
+      run.unshift(list[i]);
+    }
+    if(run.length < 2 || dayDiff(last.date, today) > 45) return;
+    var covered = rules.some(function(r){
+      return r.type==='expense' && (merchantKey(r.note||'')===key || (r.accountId===last.accountId && sameAmount(r.amount,last.amount) && r.category===last.category && Math.abs(r.day-Number(last.date.slice(8,10)))<=3));
+    });
+    if(covered) return;
+    out.push({key:key, label:last.merchant||last.note, amount:last.amount, day:Number(last.date.slice(8,10)), accountId:last.accountId,
+      category: (last.category && last.category!==UNSORTED) ? last.category : 'Abonnements', count:run.length, lastDate:last.date});
+  });
+  out.sort(function(a,b){ return b.amount-a.amount; });
+  return out;
+}
+function subscriptionsTotal(){
+  return (state.recurring||[]).reduce(function(s,r){ return r.active && r.type==='expense' && merchantKey(r.category)===merchantKey('Abonnements') ? s+r.amount : s; }, 0);
+}
+function acceptSubscription(key){
+  var sub = detectSubscriptions().find(function(x){ return x.key===key; });
+  if(!sub) return false;
+  /* départ le lendemain du dernier paiement : le mois en cours, déjà saisi, n'est pas doublé */
+  createRecurring({type:'expense', accountId:sub.accountId, amount:sub.amount, category:sub.category, day:sub.day,
+    startDate:addDays(sub.lastDate,1), note:sub.label});
+  showToast(sub.label+' : récurrence créée le '+sub.day+' de chaque mois. Ne la saisis plus à la main.');
+  return true;
+}
+function ignoreSubscription(key){
+  if(state.subsIgnored.indexOf(key)===-1) state.subsIgnored.push(key);
+  saveUiPrefs();
+}
+function subscriptionsHTML(){
+  var subs = detectSubscriptions();
+  if(!subs.length) return '';
+  var monthly = subs.reduce(function(s,x){ return s+x.amount; },0), current = subscriptionsTotal();
+  return '<div class="card subs-card"><h3>Abonnements détectés</h3>'+
+    '<p class="faint small" style="margin:0 0 12px;">Ces dépenses reviennent chaque mois pour le même montant. En récurrence, elles s’enregistrent toutes seules et comptent dans tes prévisions.</p>'+
+    subs.map(function(x){
+      return '<div class="subs-row">'+catIcon(x.category)+
+        '<div class="subs-main"><strong>'+escapeHtml(x.label)+'</strong><span class="faint small">'+fmtMoney(x.amount)+' le '+x.day+' du mois · '+escapeHtml(accountName(x.accountId))+' · vu '+x.count+' mois de suite</span></div>'+
+        '<div class="subs-actions"><button class="btn btn-primary btn-sm" data-act="sub-accept" data-key="'+escapeHtml(x.key)+'">Créer la récurrence</button>'+
+        '<button class="btn btn-ghost btn-sm" data-act="sub-ignore" data-key="'+escapeHtml(x.key)+'">Ignorer</button></div></div>';
+    }).join('')+
+    '<p class="faint small" style="margin:12px 0 0;">Soit '+fmtMoney(monthly)+' par mois'+(current ? ', en plus des '+fmtMoney(current)+' d’abonnements déjà suivis en récurrence' : '')+'.</p>'+
+  '</div>';
+}
+function subscriptionsBannerHTML(){
+  var n = detectSubscriptions().length;
+  if(!n) return '';
+  return '<div class="card unsorted-banner"><div><strong>'+n+' abonnement'+(n>1?'s':'')+' détecté'+(n>1?'s':'')+'</strong>'+
+    '<span class="faint small">Des dépenses qui reviennent chaque mois : transforme-les en récurrence en un toucher.</span></div>'+
+    '<button class="btn btn-primary btn-sm" data-act="nav" data-page="recurring">Les voir</button></div>';
+}
+
 /* ---------- chart ---------- */
 function trendChartSVG(){
   var months = [];
@@ -1801,6 +1986,7 @@ function renderDashboard(){
       '</div>'+
     '</div>';
 
+  html += allowanceHTML();
   html += limitAccounts().map(dailyLimitCardHTML).join('');
   html += '<div class="stat-row">'+
     '<div class="card stat-tile income"><div class="hero-label">Revenus ce mois-ci</div><div class="stat-value mono">+'+fmtMoney(income)+'</div></div>'+
@@ -1809,6 +1995,7 @@ function renderDashboard(){
 
   html += inboxWaitingBannerHTML();
   html += unsortedBannerHTML(false);
+  html += subscriptionsBannerHTML();
   html += forecastHTML();
   html += '<div class="card chart-card"><h3>Évolution du solde — 6 derniers mois</h3>'+trendChartSVG()+'</div>';
 
@@ -1849,6 +2036,7 @@ function renderDashboard(){
 function renderRecurringPage(){
   var c = document.getElementById('content');
   var html = '<div class="page-head"><div><p class="muted">Des dépenses ou revenus qui reviennent chaque mois — ils n’entament ton solde qu’à partir de leur date d’échéance, jamais avant.</p></div></div>';
+  html += '<div id="subs-slot">'+subscriptionsHTML()+'</div>';
   html += '<div id="recurring-summary"></div>';
   html += '<div id="recurring-form-slot"></div>';
   html += '<div class="rec-groupby" id="rec-groupby"></div>';
@@ -3396,6 +3584,7 @@ function loadUiPrefs(){
       if(NAV.some(function(n){ return n.id===u.page; })) state.page = u.page;
       if(typeof u.popRelay === 'string' && (!u.popRelay || validPhotoUrl(u.popRelay))) state.popRelay = u.popRelay;
       if(['auto','on','off'].indexOf(u.festive)!==-1) state.festive = u.festive;
+      if(Array.isArray(u.subsIgnored)) state.subsIgnored = u.subsIgnored.filter(function(k){ return typeof k==='string'; }).slice(0,200);
     }
   }catch(err){}
 }
@@ -3447,7 +3636,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -4108,6 +4297,8 @@ function handleAction(btn, act){
     }
   }
   else if(act==='sync-now'){ syncNow(true); }
+  else if(act==='sub-accept'){ if(acceptSubscription(btn.getAttribute('data-key'))) renderPageShell(); }
+  else if(act==='sub-ignore'){ ignoreSubscription(btn.getAttribute('data-key')); renderPageShell(); showToast('Suggestion ignorée sur cet appareil.'); }
   else if(act==='quick-classify'){
     if(classifyTransaction(btn.getAttribute('data-id'), btn.getAttribute('data-cat'))){
       if(state.page==='transactions') renderTransactionsPage(); else renderPageShell();
