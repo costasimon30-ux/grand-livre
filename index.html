@@ -188,6 +188,26 @@
   .pop-typed-actions .btn{flex:1;justify-content:center;}
   .pop-more{width:100%;margin-top:12px;justify-content:center;}
   .pop-batch-open{display:flex;justify-content:flex-end;margin:-6px 0 12px;}
+  .pop-views{display:flex;gap:8px;margin:0 0 12px;}
+  .pop-views .btn{flex:1;justify-content:center;}
+  .pop-licences{display:flex;flex-direction:column;gap:10px;}
+  .pop-licence{overflow:hidden;}
+  .pop-licence-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;width:100%;padding:14px 16px;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+  .pop-licence-name{font-weight:800;font-size:14px;overflow-wrap:anywhere;}
+  .pop-licence-count{font-weight:700;}
+  .pop-licence-chev{color:var(--ink-faint);}
+  .pop-licence-strip{display:flex;gap:6px;padding:0 16px 14px;overflow:hidden;}
+  .pop-mini{flex:none;width:44px;height:44px;border-radius:8px;overflow:hidden;background:var(--bg-sunken);}
+  .pop-mini .pop-photo{width:44px;height:44px;border:0;}
+  .pop-mini .pop-photo-ph svg{width:16px;height:16px;}
+  .pop-mini.more{display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:var(--ink-soft);}
+  .pop-licence-grid{padding:0 12px 12px;}
+  .pop-showcase{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,120px),1fr));gap:8px;}
+  .pop-show{position:relative;display:block;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--bg-sunken);cursor:pointer;aspect-ratio:1;}
+  .pop-show .pop-photo{width:100%;height:100%;border:0;}
+  .pop-show-cap{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 5px;font-size:10px;font-weight:700;line-height:1.25;color:#fff;text-align:left;background:linear-gradient(transparent,rgba(0,0,0,.75));overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+  .pop-show.is-wanted{outline:2px dashed var(--caramel);outline-offset:-2px;}
+  @media(max-width:480px){.pop-showcase{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}}
   .pop-batch textarea{width:100%;min-height:120px;font:13px/1.5 var(--mono);}
   .pb-rows{display:flex;flex-direction:column;gap:6px;}
   .pb-row{display:grid;grid-template-columns:auto 44px minmax(0,1fr);gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-sunken);cursor:pointer;}
@@ -779,7 +799,9 @@ var state = {
   txMonth:null,           /* mois affiché dans Transactions : null = mois en cours, 'all' = tous */
   reportSeen:'',          /* dernier bilan du mois fermé (AAAA-MM), sur cet appareil */
   funkodex:false,         /* compléter la recherche de Pop avec le catalogue FunkoDex téléchargé */
-  funkodexInfo:null       /* {version, count, fetchedAt, checkedAt, error} */
+  funkodexInfo:null,      /* {version, count, fetchedAt, checkedAt, error} */
+  popView:'grid',         /* Collection Pop : 'grid' | 'licence' | 'showcase' */
+  popOpen:{}              /* licences dépliées dans la vue par licence */
 };
 var armed = new Set();
 
@@ -789,6 +811,7 @@ var sync = {
   token:'', owner:'', repo:'', path:'grand-livre.json', branch:'main',
   sha:null,            /* version du fichier distant vue en dernier */
   siri:true, siriLast:'', siriAt:null, siriError:'',   /* résumé pour Siri */
+  autoBackup:true, autoBackupMonth:'', autoBackupAt:null, autoBackupError:'',   /* sauvegarde mensuelle */
   lastSyncAt:null,
   status:'off',        /* off | idle | syncing | error | offline */
   message:'',
@@ -3609,16 +3632,67 @@ function renderPopList(){
     wrap.innerHTML = '<div class="card card-pad empty">'+icon('star')+'<p style="margin:6px 0 0;">Aucune Pop pour le moment — ajoute la première de la collection.</p></div>';
     return;
   }
-  var html = list.length ? '<div class="pop-grid">'+list.map(popCardHTML).join('')+'</div>' : '';
+  var view = q ? 'grid' : state.popView;
+  var html = '';
+  if(list.length){
+    if(view==='licence') html = popLicenceHTML(list);
+    else if(view==='showcase') html = '<div class="pop-showcase">'+list.map(popShowcaseHTML).join('')+'</div>';
+    else html = '<div class="pop-grid">'+list.map(popCardHTML).join('')+'</div>';
+  }
+  if(!q && state.pops.length) html = popViewSwitchHTML()+html;
   if(q){
     html = '<p class="pop-section-title">'+(list.length
         ? 'Dans la collection · '+list.length+' Pop'
         : 'Pas dans la collection')+'</p>'+html;
   } else if(!list.length){
-    html = '<div class="card card-pad empty">Aucune Pop avec ce statut.</div>';
+    html = popViewSwitchHTML()+'<div class="card card-pad empty">Aucune Pop avec ce statut.</div>';
   }
   wrap.innerHTML = html;
   hydratePhotos(wrap);
+}
+/* ---------- vues de la collection : grille, par licence, vitrine ---------- */
+function popViewSwitchHTML(){
+  var opts = [['grid','Grille'],['licence','Par licence'],['showcase','Vitrine']];
+  return '<div class="pop-views" role="group" aria-label="Affichage de la collection">'+opts.map(function(o){
+    var on = state.popView===o[0];
+    return '<button class="btn btn-sm '+(on?'btn-primary':'btn-ghost')+'" data-act="pop-view" data-view="'+o[0]+'"'+(on?' aria-current="true"':'')+'>'+o[1]+'</button>';
+  }).join('')+'</div>';
+}
+/* Regroupe par licence ; « Pokemon » et « Pokémon » vont ensemble. Les plus
+   grosses licences d'abord, et dans chacune, par numéro. */
+function popLicenceGroups(list){
+  var groups = Object.create(null), order = [];
+  list.forEach(function(p){
+    var label = String(p.series||'').trim() || 'Sans licence', key = normalizeSearch(label).replace(/[^a-z0-9]+/g,' ').trim() || 'sans licence';
+    if(!groups[key]){ groups[key] = {key:key, label:label, pops:[]}; order.push(groups[key]); }
+    groups[key].pops.push(p);
+  });
+  order.forEach(function(g){
+    g.owned = g.pops.filter(function(p){ return p.status==='owned'; }).length;
+    g.pops.sort(function(a,b){ return (parseInt(a.number,10)||1e9)-(parseInt(b.number,10)||1e9) || a.name.localeCompare(b.name,'fr'); });
+  });
+  order.sort(function(a,b){ return (a.key==='sans licence')-(b.key==='sans licence') || b.pops.length-a.pops.length || a.label.localeCompare(b.label,'fr'); });
+  return order;
+}
+function popLicenceHTML(list){
+  return '<div class="pop-licences">'+popLicenceGroups(list).map(function(g){
+    var open = !!state.popOpen[g.key];
+    return '<section class="card pop-licence'+(open?' open':'')+'">'+
+      '<button class="pop-licence-head" data-act="pop-licence" data-key="'+escapeHtml(g.key)+'" aria-expanded="'+open+'">'+
+        '<span class="pop-licence-name">'+escapeHtml(g.label)+'</span>'+
+        '<span class="pop-licence-count mono">'+g.pops.length+(g.owned!==g.pops.length ? ' <span class="faint small">('+g.owned+' à toi)</span>' : '')+'</span>'+
+        '<span class="pop-licence-chev" aria-hidden="true">'+(open?'▾':'▸')+'</span>'+
+      '</button>'+
+      (open ? '<div class="pop-grid pop-licence-grid">'+g.pops.map(popCardHTML).join('')+'</div>'
+            : '<div class="pop-licence-strip" aria-hidden="true">'+g.pops.slice(0,8).map(function(p){ return '<span class="pop-mini">'+popPhotoHTML(p.photoId, p.photoUrl)+'</span>'; }).join('')+(g.pops.length>8 ? '<span class="pop-mini more">+'+(g.pops.length-8)+'</span>' : '')+'</div>')+
+    '</section>';
+  }).join('')+'</div>';
+}
+function popShowcaseHTML(p){
+  return '<button class="pop-show'+(p.status==='wanted'?' is-wanted':'')+'" data-act="edit-pop" data-id="'+p.id+'" aria-label="'+escapeHtml('#'+p.number+' '+p.name)+'">'+
+    popPhotoHTML(p.photoId, p.photoUrl)+
+    '<span class="pop-show-cap"><span class="mono">#'+escapeHtml(p.number)+'</span> '+escapeHtml(p.name)+'</span>'+
+  '</button>';
 }
 function renderPopForm(){
   var slot = document.getElementById('pop-form-slot');
@@ -4219,6 +4293,14 @@ function renderSettingsPage(){
       '<div id="sync-panel"></div>'+
     '</div>'+
     '<div class="card card-pad settings-section">'+
+      '<h3>Sauvegarde automatique</h3>'+
+      '<p class="lead">Chaque mois, une copie complète de tes données part dans ton dépôt privé, dossier '+escapeHtml(syncConfigured() ? sync.repo+'/'+autoBackupDir() : 'sauvegardes/auto')+'. Les 12 dernières sont gardées. Pour en restaurer une : télécharge-la depuis GitHub, puis « Importer des données » ci-dessous.</p>'+
+      '<label class="check-row"><input type="checkbox" id="auto-backup-on"'+(sync.autoBackup!==false?' checked':'')+(syncConfigured()?'':' disabled')+'> Sauvegarder automatiquement chaque mois</label>'+
+      '<p class="faint small" style="margin:4px 0 0;">'+(!syncConfigured() ? 'Configure d’abord la synchronisation GitHub.' :
+        (sync.autoBackupAt ? 'Dernière sauvegarde automatique : '+escapeHtml(fullTime(sync.autoBackupAt))+' ('+escapeHtml(monthLabel(sync.autoBackupMonth||todayStr().slice(0,7)).toLowerCase())+').' : 'Aucune pour l’instant : la première partira à la prochaine synchronisation.'))+'</p>'+
+      (sync.autoBackupError ? '<p class="small" style="margin:4px 0 0;color:var(--clay);">'+escapeHtml(sync.autoBackupError)+'</p>' : '')+
+    '</div>'+
+    '<div class="card card-pad settings-section">'+
       '<h3>Sauvegarde manuelle</h3>'+
       '<p class="lead">Un fichier de secours à garder de côté, indépendamment de GitHub. L’import remplace les données locales et propage les changements si la synchronisation est active. Les photos de la collection Pop ne sont pas dans ce fichier : elles restent sur GitHub et sur cet appareil.</p>'+
       '<div class="form-actions" style="flex-wrap:wrap;">'+
@@ -4484,6 +4566,9 @@ function loadSyncSettings(){
       sync.tokenExpires = validDate(s.tokenExpires) ? s.tokenExpires : '';
       sync.shortcutExpires = validDate(s.shortcutExpires) ? s.shortcutExpires : '';
       sync.siri = s.siri!==false;
+      sync.autoBackup = s.autoBackup!==false;
+      sync.autoBackupMonth = typeof s.autoBackupMonth==='string' ? s.autoBackupMonth : '';
+      sync.autoBackupAt = s.autoBackupAt || null;
       sync.siriLast = typeof s.siriLast==='string' ? s.siriLast : '';
       sync.siriAt = s.siriAt || null;
     }
@@ -4496,7 +4581,8 @@ function saveSyncSettings(){
       token:sync.token, owner:sync.owner, repo:sync.repo, path:sync.path,
       branch:sync.branch, sha:sync.sha, lastSyncAt:sync.lastSyncAt, dirty:sync.dirty,
       tokenExpires:sync.tokenExpires||'', shortcutExpires:sync.shortcutExpires||'',
-      siri:sync.siri!==false, siriLast:sync.siriLast||'', siriAt:sync.siriAt||null
+      siri:sync.siri!==false, siriLast:sync.siriLast||'', siriAt:sync.siriAt||null,
+      autoBackup:sync.autoBackup!==false, autoBackupMonth:sync.autoBackupMonth||'', autoBackupAt:sync.autoBackupAt||null
     }));
   }catch(err){ /* rien à faire : la synchro repartira au prochain chargement */ }
 }
@@ -4519,6 +4605,8 @@ function loadUiPrefs(){
       if(typeof u.payDismissed==='string') state.payDismissed = u.payDismissed;
       if(typeof u.reportSeen==='string') state.reportSeen = u.reportSeen;
       state.funkodex = u.funkodex===true;
+      if(['grid','licence','showcase'].indexOf(u.popView)!==-1) state.popView = u.popView;
+      if(u.popOpen && typeof u.popOpen==='object') state.popOpen = u.popOpen;
       if(u.funkodexInfo && typeof u.funkodexInfo==='object') state.funkodexInfo = u.funkodexInfo;
       if(Array.isArray(u.subsIgnored)) state.subsIgnored = u.subsIgnored.filter(function(k){ return typeof k==='string'; }).slice(0,200);
     }
@@ -4572,7 +4660,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, popOpen:state.popOpen})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -4714,6 +4802,7 @@ function syncNow(manual, attempt){
     /* données à jour sur GitHub : on peut relever la boîte Apple Pay */
     syncInbox();
     writeSiriSummary();
+    runAutoBackup();
     return true;
   }).catch(function(err){
     sync.dirty = hadLocalChanges || sync.dirty;
@@ -4902,6 +4991,46 @@ function ghCreateFile(path, text, message){
     if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
     return path;
   });
+}
+/* ---------- sauvegarde automatique mensuelle ----------
+   Une fois par mois, après une synchro réussie, une copie complète part dans
+   sauvegardes/auto/grand-livre-AAAA-MM.json du dépôt privé. Si un autre
+   appareil l'a déjà faite ce mois-ci, GitHub refuse de l'écraser : c'est bon.
+   On garde les 12 dernières. Réglage propre à cet appareil (activé par défaut). */
+var AUTO_BACKUP_KEEP = 12;
+function autoBackupDir(){
+  var slash = sync.path.lastIndexOf('/');
+  return (slash===-1 ? '' : sync.path.slice(0, slash+1))+'sauvegardes/auto';
+}
+function autoBackupPath(month){ return autoBackupDir()+'/grand-livre-'+month+'.json'; }
+/* Les fichiers à retirer pour n'en garder que les plus récents. */
+function autoBackupsToPrune(names, keep){
+  return names.filter(function(n){ return /^grand-livre-\d{4}-\d{2}\.json$/.test(n); }).sort().reverse().slice(keep||AUTO_BACKUP_KEEP);
+}
+var autoBackupBusy = false;
+function runAutoBackup(){
+  var month = todayStr().slice(0,7);
+  if(sync.autoBackup===false || !syncConfigured() || autoBackupBusy || sync.autoBackupMonth===month) return Promise.resolve(false);
+  if(!state.accounts.length && !state.transactions.length && !state.pops.length) return Promise.resolve(false);
+  autoBackupBusy = true;
+  return ghCreateFile(autoBackupPath(month), backupJson(), 'Grand Livre — sauvegarde automatique '+month).catch(function(err){
+    /* déjà faite ce mois-ci par un autre appareil */
+    if(/422|sha/i.test((err && err.message)||'')) return autoBackupPath(month);
+    throw err;
+  }).then(function(){
+    sync.autoBackupMonth = month; sync.autoBackupAt = new Date().toISOString(); sync.autoBackupError = '';
+    saveSyncSettings();
+    return ghListDir(autoBackupDir()).then(function(list){
+      var old = autoBackupsToPrune(list.map(function(f){ return f.name; }));
+      return Promise.all(old.map(function(name){
+        var f = list.find(function(x){ return x.name===name; });
+        return f ? ghDeleteFile(f.path, f.sha, 'Grand Livre — ménage des sauvegardes automatiques').catch(function(){}) : null;
+      }));
+    }).catch(function(){}).then(function(){ return true; });
+  }).catch(function(err){
+    sync.autoBackupError = (err && err.message) || 'erreur';
+    return false;
+  }).then(function(r){ autoBackupBusy = false; if(state.page==='settings') renderSettingsPage(); return r; });
 }
 function backupJson(){
   var payload = dataPayload();
@@ -5205,6 +5334,8 @@ function handleAction(btn, act){
     var fr = refreshFunkodex(true); renderSettingsPage();
     fr.then(function(ok){ if(state.page==='settings') renderSettingsPage(); var i = state.funkodexInfo||{}; showToast(ok ? 'Catalogue FunkoDex à jour : '+(i.count||0).toLocaleString('fr-FR')+' Pop.' : (i.error ? 'Catalogue FunkoDex : '+i.error : 'Catalogue FunkoDex déjà à jour.'), !ok && !!i.error); });
   }
+  else if(act==='pop-view'){ state.popView = btn.getAttribute('data-view'); saveUiPrefs(); renderPopList(); }
+  else if(act==='pop-licence'){ var lk = btn.getAttribute('data-key'); if(state.popOpen[lk]) delete state.popOpen[lk]; else state.popOpen[lk] = 1; saveUiPrefs(); renderPopList(); }
   else if(act==='pop-batch-toggle'){ state.popBatch = state.popBatch ? null : {text:'', status:'owned', rows:null}; renderPopBatch(); var ta = document.getElementById('pb-text'); if(ta) ta.focus(); }
   else if(act==='pop-batch-analyse'){
     var pb = state.popBatch; if(!pb) return;
@@ -5403,6 +5534,11 @@ document.addEventListener('change', function(e){
       funkodexClear().catch(function(){}); saveFunkodexInfo({version:'', count:0, fetchedAt:'', checkedAt:'', error:''});
       renderSettingsPage(); showToast('Catalogue FunkoDex retiré de cet appareil.');
     }
+  }
+  if(e.target.id==='auto-backup-on'){
+    sync.autoBackup = !!e.target.checked; saveSyncSettings();
+    if(sync.autoBackup){ sync.autoBackupMonth = ''; runAutoBackup().then(function(ok){ if(ok) showToast('Sauvegarde automatique envoyée.'); }); }
+    showToast(sync.autoBackup ? 'Sauvegarde automatique activée : une copie par mois.' : 'Sauvegarde automatique arrêtée.');
   }
   if(e.target.id==='siri-on'){
     sync.siri = !!e.target.checked; sync.siriLast = ''; saveSyncSettings();
