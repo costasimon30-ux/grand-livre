@@ -431,3 +431,36 @@ test('variable salary: the payday comes from the settings or the last salary ent
  c.state.transactions.pop();c.state.payDismissed='2026-09-27';assert.equal(c.paydayReminder('2026-09-28'),null,'"not yet" hides it for this pay');
  c.state.transactions=[tx({id:'old',type:'income',category:'Salaire',amount:2000,date:'2026-05-27'})];assert.equal(c.dailyAllowance('2026-09-22').payday,null,'too old to guess: end of month');
 });
+test('transactions by month: current month by default, all months when searching or sorting',()=>{
+ const c=setup();c.state.transactions=[tx({id:'sep',date:'2026-09-20',note:'Courses'}),tx({id:'aug',date:'2026-08-03',note:'Courses août'}),tx({id:'u',date:'2026-07-01',category:'À classer'})];
+ assert.deepEqual(plain(c.filteredTransactions().map(t=>t.id)),['sep']);
+ c.state.txMonth='2026-08';assert.deepEqual(plain(c.filteredTransactions().map(t=>t.id)),['aug']);
+ c.state.txFilters.search='courses';assert.equal(c.filteredTransactions().length,2,'search covers every month');c.state.txFilters.search='';
+ c.state.txFilters.category='À classer';assert.deepEqual(plain(c.filteredTransactions().map(t=>t.id)),['u']);c.state.txFilters.category='all';
+ c.state.txMonth='all';assert.equal(c.filteredTransactions().length,3);
+ assert.equal(c.shiftMonth('2026-01',-1),'2025-12');assert.equal(c.shiftMonth('2026-12',1),'2027-01');assert.equal(c.monthLabel('2026-12'),'Décembre 2026');
+ const d=c.dayHeader('2026-09-20',[tx({id:'1',date:'2026-09-20',amount:12.5}),tx({id:'2',type:'income',date:'2026-09-20',amount:2.5}),tx({id:'3',type:'transfer',toAccountId:'b',date:'2026-09-20',amount:99})]);
+ assert.equal(d.net,-10);assert.match(d.label,/^Dimanche 20 septembre/);
+});
+test('monthly report: in, out, saved, top categories, change from the month before, meal card use',()=>{
+ const c=setup();c.state.accounts.push({...account('px',100),name:'Pluxee',dailyLimit:25,limitOffDays:true});
+ c.state.transactions=[tx({id:'i',type:'income',category:'Salaire',amount:2000,date:'2026-08-28'}),tx({id:'r',amount:700,category:'Logement',date:'2026-08-05'}),tx({id:'f',amount:300,category:'Alimentation',date:'2026-08-12'}),
+  tx({id:'p1',accountId:'px',amount:20,category:'Restaurant',date:'2026-08-03'}),tx({id:'p2',accountId:'px',amount:5,category:'Restaurant',date:'2026-08-03'}),tx({id:'v',type:'transfer',toAccountId:'b',amount:500,date:'2026-08-10'}),
+  tx({id:'old',amount:800,category:'Logement',date:'2026-07-05'})];
+ const r=plain(c.monthReport('2026-08'));
+ assert.equal(r.income,2000);assert.equal(r.expense,1025);assert.equal(r.saved,975);assert.equal(r.prevExpense,800);assert.equal(r.delta,28);
+ assert.deepEqual(r.top.map(t=>t.cat),['Logement','Alimentation','Restaurant']);
+ assert.deepEqual(r.cards[0],{name:'Pluxee',spent:25,days:1,max:625,usable:25},'August 2026: 31 days, 5 Sundays, 15 Aug holiday (Saturday)');
+ assert.equal(c.dashboardReportHTML('2026-09-03').includes('Bilan de août'),true);assert.equal(c.dashboardReportHTML('2026-09-08'),'','only the first week');
+ c.state.reportSeen='2026-08';assert.equal(c.dashboardReportHTML('2026-09-03'),'','closed');
+});
+test('Siri summary speaks the daily allowance, the balance and the meal card',()=>{
+ const c=setup();assert.equal(c.speakMoney(32.81),'32 euros 81');assert.equal(c.speakMoney(1),'1 euro');assert.equal(c.speakMoney(-12.05),'moins 12 euros 05');assert.equal(c.speakMoney(25),'25 euros');
+ c.state.accounts[0].initialBalance=1000;c.setApplePayAccount('a',true);c.state.accounts.push({...account('px',100),name:'Pluxee',dailyLimit:25,limitOffDays:true});
+ c.state.transactions=[tx({id:'s',type:'income',category:'Salaire',amount:2000,date:'2026-08-28'}),tx({id:'p',accountId:'px',amount:7.4,category:'Restaurant',date:'2026-09-22'})];
+ let s=c.siriSummary('2026-09-22');
+ assert.equal(s.phrase,'Point du mardi 22 septembre. Il te reste 3 000 euros par jour jusqu’à la paie du 28 septembre. Solde a : 3 000 euros. Pluxee : 17 euros 60 disponibles aujourd’hui.'.replace(/3 000 euros par jour/,c.speakMoney(c.dailyAllowance('2026-09-22').perDay)+' par jour').replace(/3 000 euros\./,c.speakMoney(3000)+'.'));
+ assert.equal(s.pluxee,17.6);assert.equal(s.paie,'2026-09-28');
+ s=c.siriSummary('2026-09-27');assert.match(s.phrase,/Pluxee : carte inutilisable aujourd’hui, c’est dimanche\./);
+ assert.equal(c.siriPath(),'resume-siri.json');c.sync.path='data/grand-livre.json';assert.equal(c.siriPath(),'data/resume-siri.json');
+});

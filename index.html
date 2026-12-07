@@ -281,6 +281,33 @@
   .pace-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--forest);transform:translateY(1px);}
   .pace-dot.orange{background:var(--caramel);} .pace-dot.red{background:var(--clay);}
   .pay-banner{border-left-color:var(--forest);}
+  /* navigation par mois */
+  .tx-month-nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 12px;margin-bottom:10px;}
+  .tx-month-mid{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0;}
+  .tx-month-label{font-weight:800;font-size:15px;}
+  .tx-month-nav>.tx-month-label{grid-column:1/3;padding-left:6px;}
+  .tx-month-sums{font-size:12px;color:var(--ink-soft);}
+  .tx-month-nav .icon-btn{width:44px;height:44px;font-size:22px;line-height:1;}
+  .tx-month-links{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;}
+  .tx-month-note{margin:0 0 10px;}
+  .tx-day{display:flex;justify-content:space-between;gap:12px;padding:10px 18px 6px;font-size:12px;font-weight:700;color:var(--ink-soft);background:var(--bg-sunken);border-bottom:1px solid var(--line);}
+  .tx-day-row td{padding-top:14px;font-size:12px;font-weight:700;color:var(--ink-soft);background:var(--bg-sunken);}
+  .tx-day-row td{display:table-cell;}
+  .tx-day-row td span.mono{float:right;}
+  /* bilan du mois */
+  .report-card{grid-column:1/-1;padding:20px 24px;margin-bottom:16px;border-left:3px solid var(--caramel);}
+  .report-card.inline{margin:0 0 12px;}
+  .content[data-page="dashboard"]>.report-card{margin-bottom:0;}
+  .report-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;}
+  .report-head h3{font-size:13px;margin:0;}
+  .report-figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+  .report-figs>div{display:flex;flex-direction:column;gap:2px;min-width:0;}
+  .report-figs .mono{font-size:15px;font-weight:700;white-space:nowrap;}
+  @media(max-width:480px){.report-figs{grid-template-columns:1fr;gap:6px;}.report-figs>div{flex-direction:row;justify-content:space-between;align-items:baseline;}}
+  .report-cmp{margin:10px 0 0;font-size:12px;font-weight:700;}
+  .report-top{margin-top:6px;}
+  .report-card-line{margin:8px 0 0;font-size:12px;color:var(--ink-soft);}
+  .siri-url{display:block;margin-top:4px;padding:8px 10px;border-radius:8px;background:var(--bg-sunken);font-size:11px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;}
   /* abonnements détectés */
   .subs-card{padding:20px 24px;margin-bottom:16px;}
   .subs-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);}
@@ -690,7 +717,9 @@ var state = {
   subsIgnored:[],         /* abonnements détectés que tu as choisi d'ignorer (sur cet appareil) */
   payDay:0,               /* jour de paie (1-31), 0 = deviné d'après tes salaires saisis */
   payDismissed:'',        /* rappel « jour de paie » déjà écarté pour cette paie */
-  txPreset:null           /* pré-remplissage ponctuel du formulaire de transaction */
+  txPreset:null,          /* pré-remplissage ponctuel du formulaire de transaction */
+  txMonth:null,           /* mois affiché dans Transactions : null = mois en cours, 'all' = tous */
+  reportSeen:''           /* dernier bilan du mois fermé (AAAA-MM), sur cet appareil */
 };
 var armed = new Set();
 
@@ -699,6 +728,7 @@ var armed = new Set();
 var sync = {
   token:'', owner:'', repo:'', path:'grand-livre.json', branch:'main',
   sha:null,            /* version du fichier distant vue en dernier */
+  siri:true, siriLast:'', siriAt:null, siriError:'',   /* résumé pour Siri */
   lastSyncAt:null,
   status:'off',        /* off | idle | syncing | error | offline */
   message:'',
@@ -1637,6 +1667,8 @@ function forecastHTML(){
    prévu d'ici là (saisies futures, récurrences), et on divise par les jours
    restants. Le rythme compare tes dépenses du quotidien depuis la dernière
    paie à ce montant. */
+/* « 1 décembre » → « 1er décembre » */
+function firstOfMonth(label){ return String(label).replace(/(^|\s)1(\s)/, '$11er$2'); }
 function dayDiff(a, b){ return Math.round((new Date(b+'T00:00:00') - new Date(a+'T00:00:00'))/86400000); }
 function dailyAllowance(today){
   today = today || todayStr();
@@ -1773,7 +1805,130 @@ function paydayBannerHTML(){
     '<button class="btn btn-ghost btn-sm" data-act="salary-later" data-date="'+r.date+'">Pas encore</button></div></div>';
 }
 function fmtDayShort(iso){
-  return new Intl.DateTimeFormat('fr-FR',{weekday:'short',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00'));
+  return firstOfMonth(new Intl.DateTimeFormat('fr-FR',{weekday:'short',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00')));
+}
+
+/* ---------- bilan du mois ----------
+   Entrées, sorties, épargne du mois, plus grosses catégories, comparaison avec
+   le mois d'avant, et usage des cartes à plafond (Pluxee). Les virements entre
+   tes comptes ne comptent ni en entrée ni en sortie. */
+function monthReport(mk){
+  var income = monthSum(mk,'income'), expense = monthSum(mk,'expense');
+  var prev = monthSum(shiftMonth(mk,-1),'expense');
+  var spend = categorySpend(mk);
+  var top = Object.keys(spend).map(function(k){ return {cat:k, amount:Math.round(spend[k]*100)/100}; })
+    .sort(function(a,b){ return b.amount-a.amount; }).slice(0,3);
+  var y = Number(mk.slice(0,4)), m = Number(mk.slice(5,7)), dim = daysInMonth(y,m);
+  var cards = limitAccounts().map(function(a){
+    var spent = 0, usable = 0, used = {};
+    state.transactions.forEach(function(t){ if(t.accountId===a.id && t.type==='expense' && t.date.slice(0,7)===mk){ spent += cents(t.amount); used[t.date]=1; } });
+    for(var d=1; d<=dim; d++){ if(!cardOffReason(a, mk+'-'+pad2(d))) usable++; }
+    return {name:a.name, spent:spent/100, days:Object.keys(used).length, max:Math.round(usable*a.dailyLimit*100)/100, usable:usable};
+  });
+  return {mk:mk, income:income, expense:expense, saved:Math.round((income-expense)*100)/100, prevExpense:prev,
+    delta: prev>0 ? Math.round((expense-prev)/prev*100) : null, top:top, cards:cards,
+    count: state.transactions.filter(function(t){ return t.date.slice(0,7)===mk; }).length};
+}
+function monthReportHTML(mk, inline){
+  var r = monthReport(mk);
+  var name = monthLabel(mk).split(' ')[0].toLowerCase(), prevName = monthLabel(shiftMonth(mk,-1)).split(' ')[0].toLowerCase();
+  if(!r.count) return '';
+  var maxTop = r.top.length ? r.top[0].amount : 1;
+  var cmp = r.delta===null ? '' : '<p class="report-cmp '+(r.delta>0?'neg':'pos')+'">'+(r.delta===0 ? 'Autant de dépenses qu’en '+prevName : (r.delta>0 ? '+' : '−')+Math.abs(r.delta)+' % de dépenses par rapport à '+prevName+' ('+fmtMoney(r.prevExpense)+')')+'</p>';
+  return '<div class="card report-card'+(inline?' inline':'')+'">'+
+    '<div class="report-head"><h3>Bilan de '+escapeHtml(name)+'</h3>'+
+      (inline ? '' : '<button class="icon-btn" data-act="close-report" data-month="'+mk+'" aria-label="Fermer le bilan">✕</button>')+'</div>'+
+    '<div class="report-figs">'+
+      '<div><span class="hero-label">Entrées</span><span class="mono pos">+'+fmtMoney(r.income)+'</span></div>'+
+      '<div><span class="hero-label">Sorties</span><span class="mono neg">−'+fmtMoney(r.expense)+'</span></div>'+
+      '<div><span class="hero-label">'+(r.saved>=0 ? 'Épargné' : 'Dépassement')+'</span><span class="mono '+(r.saved>=0?'pos':'neg')+'">'+(r.saved>=0?'+':'−')+fmtMoney(Math.abs(r.saved))+'</span></div>'+
+    '</div>'+cmp+
+    (r.top.length ? '<div class="report-top">'+r.top.map(function(t){
+      return '<div class="bar-row"><span class="faint bar-label">'+catIcon(t.cat)+escapeHtml(t.cat)+'</span><div class="bar-track"><div class="bar-fill" style="width:'+Math.max(4,Math.round(t.amount/maxTop*100))+'%;background:var(--clay)"></div></div><span class="amt mono">'+fmtMoney(t.amount)+'</span></div>';
+    }).join('')+'</div>' : '')+
+    r.cards.map(function(c){
+      return '<p class="report-card-line">'+escapeHtml(c.name)+' : '+fmtMoney(c.spent)+' dépensés sur '+c.days+' jour'+(c.days>1?'s':'')+', sur '+fmtMoney(c.max)+' possibles ('+c.usable+' jours utilisables).</p>';
+    }).join('')+
+  '</div>';
+}
+/* Sur la vue d'ensemble, du 1er au 7 du mois : le bilan du mois écoulé. */
+function dashboardReportHTML(today){
+  today = today || todayStr();
+  if(Number(today.slice(8,10))>7) return '';
+  var mk = shiftMonth(today.slice(0,7), -1);
+  if(state.reportSeen===mk) return '';
+  return monthReportHTML(mk, false);
+}
+
+/* ---------- résumé pour Siri ----------
+   À chaque synchro réussie, l'app dépose resume-siri.json dans le dépôt privé,
+   à côté du fichier de données. Un raccourci « Combien il me reste » le lit et
+   le dit à voix haute. Rien n'est réécrit tant que le résumé ne change pas. */
+function speakMoney(n){
+  var neg = n<0, c = Math.round(Math.abs(n)*100), e = Math.floor(c/100), r = c%100;
+  return (neg?'moins ':'')+e+' euro'+(e>1?'s':'')+(r ? ' '+pad2(r) : '');
+}
+function siriSummary(today){
+  today = today || todayStr();
+  var parts = [], data = {date:today};
+  var day = new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'}).format(new Date(today+'T00:00:00'));
+  parts.push('Point du '+firstOfMonth(day)+'.');
+  var x = dailyAllowance(today);
+  if(x){
+    var until = x.payday ? 'jusqu’à la paie du '+firstOfMonth(new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'long'}).format(new Date(x.payday+'T00:00:00')))
+                         : 'jusqu’à la fin du mois';
+    parts.push(x.available>0 ? 'Il te reste '+speakMoney(x.perDay)+' par jour '+until+'.' : 'Ton solde prévu est déjà à '+speakMoney(x.available)+' '+until+'.');
+    if(x.pace!==null && x.available>0 && x.level!=='green') parts.push('Attention, tu dépenses en moyenne '+speakMoney(x.pace)+' par jour.');
+    parts.push('Solde '+(x.account ? x.account.name : 'total')+' : '+speakMoney(x.balance)+'.');
+    data.resteParJour = x.perDay; data.solde = x.balance; data.paie = x.payday;
+  }
+  limitAccounts().forEach(function(a){
+    var l = dailyLimitInfo(a, today);
+    parts.push(l.off ? a.name+' : carte inutilisable aujourd’hui, '+(l.off==='dimanche' ? 'c’est dimanche' : 'jour férié')+'.'
+                     : a.name+' : '+speakMoney(l.left)+' disponibles aujourd’hui.');
+    data[merchantKey(a.name).replace(/\s+/g,'_')||'carte'] = l.off ? 0 : l.left;
+  });
+  var unsorted = unsortedCount();
+  if(unsorted) parts.push(unsorted+' dépense'+(unsorted>1?'s':'')+' à classer.');
+  data.phrase = parts.join(' ');
+  return data;
+}
+function siriSettingsHTML(){
+  var ready = syncConfigured();
+  var url = ready ? GH_API+'/repos/'+sync.owner+'/'+sync.repo+'/contents/'+siriPath() : '';
+  return '<div class="card card-pad settings-section">'+
+    '<h3>Siri</h3>'+
+    '<p class="lead">« Dis Siri, combien il me reste ? » À chaque synchronisation, l’app dépose un court résumé dans ton dépôt privé (reste à vivre, solde, Pluxee du jour). Un raccourci le lit à voix haute. Le guide est dans docs/raccourci-siri.md.</p>'+
+    '<label class="check-row"><input type="checkbox" id="siri-on"'+(sync.siri!==false?' checked':'')+(ready?'':' disabled')+'> Préparer le résumé pour Siri</label>'+
+    (ready ? '<p class="faint small" style="margin:4px 0 0;">Adresse à coller dans le raccourci :<br><code class="siri-url">'+escapeHtml(url)+'</code></p>'+
+      '<p class="faint small" style="margin:8px 0 0;">'+(sync.siriAt ? 'Dernier résumé envoyé : '+escapeHtml(fullTime(sync.siriAt))+'.' : 'Aucun résumé envoyé pour l’instant : il partira à la prochaine synchronisation.')+'</p>'+
+      '<p class="faint small" style="margin:8px 0 0;">Aperçu : « '+escapeHtml(siriSummary().phrase)+' »</p>'
+      : '<p class="faint small" style="margin:4px 0 0;">Configure d’abord la synchronisation GitHub.</p>')+
+  '</div>';
+}
+function siriPath(){
+  var slash = sync.path.lastIndexOf('/');
+  return (slash===-1 ? '' : sync.path.slice(0, slash+1))+'resume-siri.json';
+}
+function writeSiriSummary(){
+  if(!sync.siri || !syncConfigured() || !state.accounts.length) return Promise.resolve(false);
+  var text = JSON.stringify(siriSummary(), null, 2);
+  if(text===sync.siriLast) return Promise.resolve(false);
+  var path = siriPath();
+  return fetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
+    if(res.status===404) return null;
+    if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
+    return res.json().then(function(j){ return j.sha; });
+  }).then(function(sha){
+    var body = {message:'Grand Livre — résumé pour Siri', content:encodeB64(text), branch:sync.branch};
+    if(sha) body.sha = sha;
+    return fetch(contentsUrl(path), {method:'PUT', headers:ghHeaders({'Content-Type':'application/json'}), body:JSON.stringify(body)});
+  }).then(function(res){
+    if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
+    sync.siriLast = text; sync.siriAt = new Date().toISOString(); sync.siriError = '';
+    saveSyncSettings();
+    return true;
+  }).catch(function(err){ sync.siriError = (err&&err.message)||'erreur'; return false; });
 }
 
 /* ---------- abonnements détectés ----------
@@ -2054,6 +2209,7 @@ function renderDashboard(){
       '</div>'+
     '</div>';
 
+  html += dashboardReportHTML();
   html += allowanceHTML();
   html += limitAccounts().map(dailyLimitCardHTML).join('');
   html += '<div class="stat-row">'+
@@ -2369,9 +2525,31 @@ function renderAccountsGrid(){
 }
 
 /* ---------- transactions ---------- */
-function filteredTransactions(){
+/* Le mois affiché dans Transactions. Une recherche ou le filtre « À classer »
+   parcourent tous les mois. */
+function txMonthKey(){ return state.txMonth || currentMonthKey(); }
+function txMonthActive(){
   var f = state.txFilters;
+  return state.txMonth!=='all' && !f.search && f.category!==UNSORTED;
+}
+function shiftMonth(mk, n){
+  var y = Number(mk.slice(0,4)), m = Number(mk.slice(5,7))+n;
+  while(m<1){ m+=12; y--; } while(m>12){ m-=12; y++; }
+  return y+'-'+pad2(m);
+}
+function monthLabel(mk){
+  var t = new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(new Date(mk+'-01T00:00:00'));
+  return t.charAt(0).toUpperCase()+t.slice(1);
+}
+function lastTxMonth(){
+  var last = currentMonthKey();
+  state.transactions.forEach(function(t){ if(t.date.slice(0,7)>last) last = t.date.slice(0,7); });
+  return last;
+}
+function filteredTransactions(){
+  var f = state.txFilters, month = txMonthActive() ? txMonthKey() : null;
   return state.transactions.filter(function(tx){
+    if(month && tx.date.slice(0,7)!==month) return false;
     if(f.account!=='all' && tx.accountId!==f.account && tx.toAccountId!==f.account) return false;
     if(f.category!=='all' && tx.category!==f.category) return false;
     if(f.type!=='all' && tx.type!==f.type) return false;
@@ -2395,6 +2573,7 @@ function renderTransactionsPage(){
     '<select id="f-category"><option value="all">Toutes catégories</option>'+allCats.map(function(cat){return '<option value="'+escapeHtml(cat)+'"'+(state.txFilters.category===cat?' selected':'')+'>'+escapeHtml(cat)+'</option>';}).join('')+'</select>'+
     '<input type="text" id="f-search" placeholder="Rechercher…" value="'+escapeHtml(state.txFilters.search)+'">'+
   '</div>';
+  html += '<div id="tx-month"></div>';
   html += '<div class="card" id="tx-table-card"></div>';
   c.innerHTML = html;
   renderTransactionForm();
@@ -2489,22 +2668,69 @@ function validTransaction(data){
   if(!good) showToast('Vérifie la date, le montant et les comptes. Un virement nécessite deux comptes distincts.',true);
   return good;
 }
+function renderTxMonthNav(){
+  var el = document.getElementById('tx-month');
+  if(!el) return;
+  var f = state.txFilters;
+  if(f.search || f.category===UNSORTED){
+    el.innerHTML = '<p class="faint small tx-month-note">'+(f.search ? 'Recherche dans tous les mois.' : 'Toutes les dépenses à classer, tous mois confondus.')+'</p>';
+    return;
+  }
+  if(state.txMonth==='all'){
+    el.innerHTML = '<div class="card tx-month-nav"><span class="tx-month-label">Tous les mois</span>'+
+      '<button class="btn btn-ghost btn-sm" data-act="tx-month" data-month="">Par mois</button></div>';
+    return;
+  }
+  var mk = txMonthKey(), r = monthReport(mk);
+  var canNext = mk < lastTxMonth();
+  el.innerHTML = '<div class="card tx-month-nav">'+
+    '<button class="icon-btn" data-act="tx-month" data-month="'+shiftMonth(mk,-1)+'" aria-label="Mois précédent">‹</button>'+
+    '<div class="tx-month-mid"><span class="tx-month-label">'+escapeHtml(monthLabel(mk))+'</span>'+
+      '<span class="tx-month-sums"><span class="pos mono">+'+fmtMoney(r.income)+'</span> · <span class="neg mono">−'+fmtMoney(r.expense)+'</span></span></div>'+
+    '<button class="icon-btn" data-act="tx-month" data-month="'+shiftMonth(mk,1)+'" aria-label="Mois suivant"'+(canNext?'':' disabled')+'>›</button>'+
+  '</div>'+
+  '<div class="tx-month-links">'+
+    (mk!==currentMonthKey() ? '<button class="btn btn-ghost btn-sm" data-act="tx-month" data-month="">Revenir à ce mois-ci</button>' : '')+
+    (mk<currentMonthKey() ? '<button class="btn btn-ghost btn-sm" data-act="show-report" data-month="'+mk+'">Bilan de '+escapeHtml(monthLabel(mk).split(' ')[0].toLowerCase())+'</button>' : '')+
+    '<button class="btn btn-ghost btn-sm" data-act="tx-month" data-month="all">Tous les mois</button>'+
+  '</div>'+
+  (state.showReport===mk ? monthReportHTML(mk, true) : '');
+}
+/* Une ligne de jour : « Lundi 7 décembre » et le solde de la journée. */
+function dayHeader(iso, rows){
+  var net = 0;
+  rows.forEach(function(t){ if(t.date===iso) net += cents(signedAmount(t)); });
+  var label = new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'}).format(new Date(iso+'T00:00:00'));
+  label = firstOfMonth(label.charAt(0).toUpperCase()+label.slice(1));
+  if(iso===todayStr()) label = 'Aujourd’hui · '+label;
+  return {label:label, net:net/100};
+}
 function renderTransactionsTable(){
   var card = document.getElementById('tx-table-card');
   if(!card) return;
   renderUnsortedBanner();
+  renderTxMonthNav();
   var rows = filteredTransactions();
   if(rows.length===0){
-    card.innerHTML = '<div class="card-pad empty">Aucune transaction ne correspond à ces filtres.</div>';
+    card.innerHTML = '<div class="card-pad empty">'+(txMonthActive() ? 'Aucune transaction en '+escapeHtml(monthLabel(txMonthKey()).toLowerCase())+' avec ces filtres.' : 'Aucune transaction ne correspond à ces filtres.')+'</div>';
     return;
   }
   /* Sur téléphone, un tableau à six colonnes déborde : on affiche les mêmes
      lignes en cartes, et le CSS choisit l'une ou l'autre selon la largeur. */
+  var seenDay = {};
+  function dayRow(tx, table){
+    if(seenDay[tx.date+(table?'t':'c')]) return '';
+    seenDay[tx.date+(table?'t':'c')] = true;
+    var d = dayHeader(tx.date, rows);
+    var amt = d.net ? '<span class="mono '+(d.net>0?'pos':'neg')+'">'+(d.net>0?'+':'−')+fmtMoney(Math.abs(d.net))+'</span>' : '';
+    return table ? '<tr class="tx-day-row"><td colspan="6"><span>'+escapeHtml(d.label)+'</span>'+amt+'</td></tr>'
+                 : '<div class="tx-day"><span>'+escapeHtml(d.label)+'</span>'+amt+'</div>';
+  }
   var cards = '<div class="tx-cards">'+rows.map(function(tx){
     var key = 'tx:'+tx.id;
     var sign = tx.type==='transfer' ? '' : (tx.type==='income' ? '+' : '−');
     var cls = tx.type==='transfer' ? '' : (tx.type==='income' ? 'pos' : 'neg');
-    return '<div class="tx-card">'+
+    return dayRow(tx,false)+'<div class="tx-card">'+
       catIcon(tx.category)+
       '<div class="tx-card-main">'+
         '<div class="tx-card-title">'+(tx.recurringId?'<span class="rec-badge" title="Générée automatiquement par une récurrence">'+icon('repeat')+'</span>':'')+escapeHtml(tx.note||tx.category)+applePayBadge(tx)+'</div>'+
@@ -2526,7 +2752,7 @@ function renderTransactionsTable(){
     '</tr></thead><tbody>'+
     rows.map(function(tx){
       var key = 'tx:'+tx.id;
-      return '<tr>'+
+      return dayRow(tx,true)+'<tr>'+
         '<td class="mono small">'+fmtDate(tx.date)+'</td>'+
         '<td><span class="dot" style="background:'+accountColor(tx.accountId)+';display:inline-block;margin-right:6px;"></span>'+escapeHtml(transactionAccountLabel(tx))+'</td>'+
         '<td>'+(isUnsorted(tx) ? classifySelectHTML(tx) : '<span class="cat-chip with-ico">'+catIcon(tx.category)+escapeHtml(tx.category)+'</span>')+'</td>'+
@@ -3391,6 +3617,7 @@ function renderSettingsPage(){
         '<button class="btn btn-ghost" data-act="export-pops-csv">Exporter la collection Pop (CSV)</button>'+
       '</div>'+
     '</div>'+
+    siriSettingsHTML()+
     '<div class="card card-pad settings-section">'+
       '<h3>Jour de paie</h3>'+
       '<p class="lead">Sert au « reste à vivre » : combien dépenser par jour jusqu’à la prochaine paie. Seul le jour compte, le montant peut varier chaque mois. En automatique, l’app reprend le jour de ton dernier salaire saisi. Le jour de la paie, un rappel te propose de saisir le montant. Réglage propre à cet appareil.</p>'+
@@ -3636,6 +3863,9 @@ function loadSyncSettings(){
       sync.dirty = !!s.dirty;
       sync.tokenExpires = validDate(s.tokenExpires) ? s.tokenExpires : '';
       sync.shortcutExpires = validDate(s.shortcutExpires) ? s.shortcutExpires : '';
+      sync.siri = s.siri!==false;
+      sync.siriLast = typeof s.siriLast==='string' ? s.siriLast : '';
+      sync.siriAt = s.siriAt || null;
     }
   }catch(err){ /* stockage indisponible : on reste en mode local */ }
   sync.status = syncConfigured() ? 'idle' : 'off';
@@ -3645,7 +3875,8 @@ function saveSyncSettings(){
     localStorage.setItem(SYNC_KEY, JSON.stringify({
       token:sync.token, owner:sync.owner, repo:sync.repo, path:sync.path,
       branch:sync.branch, sha:sync.sha, lastSyncAt:sync.lastSyncAt, dirty:sync.dirty,
-      tokenExpires:sync.tokenExpires||'', shortcutExpires:sync.shortcutExpires||''
+      tokenExpires:sync.tokenExpires||'', shortcutExpires:sync.shortcutExpires||'',
+      siri:sync.siri!==false, siriLast:sync.siriLast||'', siriAt:sync.siriAt||null
     }));
   }catch(err){ /* rien à faire : la synchro repartira au prochain chargement */ }
 }
@@ -3666,6 +3897,7 @@ function loadUiPrefs(){
       if(['auto','on','off'].indexOf(u.festive)!==-1) state.festive = u.festive;
       if(Number.isInteger(u.payDay) && u.payDay>=0 && u.payDay<=31) state.payDay = u.payDay;
       if(typeof u.payDismissed==='string') state.payDismissed = u.payDismissed;
+      if(typeof u.reportSeen==='string') state.reportSeen = u.reportSeen;
       if(Array.isArray(u.subsIgnored)) state.subsIgnored = u.subsIgnored.filter(function(k){ return typeof k==='string'; }).slice(0,200);
     }
   }catch(err){}
@@ -3718,7 +3950,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -3859,6 +4091,7 @@ function syncNow(manual, attempt){
     if(sync.dirty && attempt < 3) return syncNow(false, attempt+1);
     /* données à jour sur GitHub : on peut relever la boîte Apple Pay */
     syncInbox();
+    writeSiriSummary();
     return true;
   }).catch(function(err){
     sync.dirty = hadLocalChanges || sync.dirty;
@@ -4412,6 +4645,18 @@ function handleAction(btn, act){
     }
   }
   else if(act==='confirm-import'){ applyPendingImport(); }
+  else if(act==='tx-month'){
+    var mo = btn.getAttribute('data-month');
+    state.txMonth = mo==='all' ? 'all' : (mo && mo!==currentMonthKey() ? mo : null);
+    state.showReport = null;
+    renderTransactionsTable();
+  }
+  else if(act==='show-report'){
+    var rm = btn.getAttribute('data-month');
+    state.showReport = state.showReport===rm ? null : rm;
+    renderTxMonthNav();
+  }
+  else if(act==='close-report'){ state.reportSeen = btn.getAttribute('data-month')||''; saveUiPrefs(); renderPageShell(); }
   else if(act==='show-unsorted'){
     state.txFilters = {account:'all', category:UNSORTED, type:'all', search:''};
     if(state.page!=='transactions') navigateTo('transactions'); else renderTransactionsPage();
@@ -4442,6 +4687,11 @@ document.addEventListener('change', function(e){
     }).catch(function(err){ showToast('Impossible d’utiliser cette photo : '+err.message, true); });
   }
   if(e.target.id==='reset-downloaded') updateResetButton();
+  if(e.target.id==='siri-on'){
+    sync.siri = !!e.target.checked; sync.siriLast = ''; saveSyncSettings();
+    if(sync.siri) writeSiriSummary();
+    showToast(sync.siri ? 'Le résumé pour Siri partira à chaque synchronisation.' : 'Résumé pour Siri arrêté.');
+  }
   if(e.target.id==='pay-day'){
     state.payDay = Math.max(0, Math.min(31, parseInt(e.target.value,10)||0));
     saveUiPrefs();
