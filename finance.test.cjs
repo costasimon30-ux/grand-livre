@@ -372,3 +372,23 @@ test('daily limit: what is left today, closed on Sundays and holidays, capped by
  const data=plain(c.dataPayload());assert.doesNotThrow(()=>c.validatePayload(data,true));
  assert.throws(()=>c.validatePayload({...data,accounts:[{...px,dailyLimit:-5}]},true));assert.throws(()=>c.validatePayload({...data,accounts:[{...px,limitOffDays:'oui'}]},true));
 });
+test('quick classify offers the categories used most recently, then the default list',()=>{
+ const c=setup();
+ assert.deepEqual(plain(c.topExpenseCategories(4)),['Logement','Alimentation','Transport','Santé'],'empty ledger: default list');
+ c.state.transactions=[tx({id:'1',category:'Restaurant',date:'2026-09-20'}),tx({id:'2',category:'Restaurant',date:'2026-09-10'}),tx({id:'3',category:'Alimentation',date:'2026-09-01'}),
+  tx({id:'4',category:'Loisirs',date:'2025-01-01'}),tx({id:'5',category:'Loisirs',date:'2025-01-02'}),tx({id:'6',category:'Loisirs',date:'2025-01-03'}),tx({id:'7',category:'À classer'}),tx({id:'8',type:'income',category:'Salaire'})];
+ assert.deepEqual(plain(c.topExpenseCategories(4)),['Restaurant','Alimentation','Loisirs','Logement']);
+ c.state.transactions.push(tx({id:'ap',category:'À classer',merchant:'Boulangerie test',source:'applepay'}),tx({id:'ap2',category:'À classer',merchant:'Boulangerie test',source:'applepay'}));
+ const html=c.classifySelectHTML(c.state.transactions.find(t=>t.id==='ap'));assert.match(html,/data-act="quick-classify" data-id="ap" data-cat="Restaurant"/);assert.doesNotMatch(html,/<option value="Restaurant">/,'chips are not repeated in the menu');
+ assert.equal(c.classifyTransaction('ap','Restaurant'),true);assert.equal(c.state.transactions.find(t=>t.id==='ap2').category,'Restaurant','same merchant follows');
+});
+test('token expiry reminder: two weeks ahead, on the day, and after expiry',()=>{
+ const c=setup();assert.deepEqual(plain(c.tokenExpiryWarnings('2026-12-07')),[]);
+ c.sync.tokenExpires='2027-03-01';c.sync.shortcutExpires='2026-12-21';
+ let w=plain(c.tokenExpiryWarnings('2026-12-07'));assert.equal(w.length,1);assert.equal(w[0].key,'shortcutExpires');assert.equal(w[0].days,14);
+ assert.equal(c.tokenExpiryWarnings('2026-12-06').length,0,'15 days ahead: quiet');
+ assert.match(c.tokenWarningText(c.tokenExpiryWarnings('2026-12-20')[0]),/expire demain/);
+ assert.match(c.tokenWarningText(c.tokenExpiryWarnings('2026-12-21')[0]),/expire aujourd’hui/);
+ assert.match(c.tokenWarningText(c.tokenExpiryWarnings('2026-12-30')[0]),/a expiré le/);
+ c.sync.tokenExpires='pas une date';assert.equal(c.tokenExpiryWarnings('2026-12-30').length,1,'invalid date ignored');
+});
