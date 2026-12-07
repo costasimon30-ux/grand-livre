@@ -418,3 +418,16 @@ test('subscriptions: same merchant, same amount, every month, not Apple Pay, not
  const r=c.state.recurring.find(x=>x.id==='netflix');assert.equal(r.startDate,'2026-09-06');assert.equal(r.day,5);assert.equal(r.amount,13.49);assert.equal(c.state.transactions.length,before,'September not doubled');
  assert.equal(c.detectSubscriptions('2026-09-22').length,0);
 });
+test('variable salary: the payday comes from the settings or the last salary entered, and a reminder asks for the amount',()=>{
+ const c=setup();c.state.accounts[0].initialBalance=3000;c.setApplePayAccount('a',true);
+ c.state.transactions=[tx({id:'s1',type:'income',category:'Salaire',amount:2310.55,date:'2026-08-27'})];
+ let x=c.dailyAllowance('2026-09-22');assert.equal(x.payday,'2026-09-27','learned from the last salary');assert.equal(x.paySource,'learned');assert.equal(x.days,5);
+ c.state.payDay=31;x=c.dailyAllowance('2026-09-22');assert.equal(x.payday,'2026-09-30','day 31 is moved to the last day of the month');assert.equal(x.paySource,'setting');
+ c.state.payDay=0;
+ assert.equal(c.paydayReminder('2026-09-26'),null,'before payday');
+ let r=c.paydayReminder('2026-09-28');assert.equal(r.date,'2026-09-27');assert.equal(r.lastAmount,2310.55);assert.equal(r.category,'Salaire');
+ assert.equal(c.paydayReminder('2026-10-01'),null,'more than 3 days later');
+ c.state.transactions.push(tx({id:'s2',type:'income',category:'Salaire',amount:2198.4,date:'2026-09-26'}));assert.equal(c.paydayReminder('2026-09-28'),null,'salary entered (paid a day early)');
+ c.state.transactions.pop();c.state.payDismissed='2026-09-27';assert.equal(c.paydayReminder('2026-09-28'),null,'"not yet" hides it for this pay');
+ c.state.transactions=[tx({id:'old',type:'income',category:'Salaire',amount:2000,date:'2026-05-27'})];assert.equal(c.dailyAllowance('2026-09-22').payday,null,'too old to guess: end of month');
+});

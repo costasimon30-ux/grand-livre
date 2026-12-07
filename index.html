@@ -280,6 +280,7 @@
   .allow-pace{display:flex;gap:8px;align-items:baseline;margin:8px 0 0;font-size:12px;}
   .pace-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--forest);transform:translateY(1px);}
   .pace-dot.orange{background:var(--caramel);} .pace-dot.red{background:var(--clay);}
+  .pay-banner{border-left-color:var(--forest);}
   /* abonnements détectés */
   .subs-card{padding:20px 24px;margin-bottom:16px;}
   .subs-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);}
@@ -686,7 +687,10 @@ var state = {
   popRelay:'',         /* adresse du relais de recherche eBay, propre à l'appareil */
   theme:'dark',
   recGroupBy:'category',  /* 'category' | 'account' — préférence d'affichage, propre à l'appareil */
-  subsIgnored:[]          /* abonnements détectés que tu as choisi d'ignorer (sur cet appareil) */
+  subsIgnored:[],         /* abonnements détectés que tu as choisi d'ignorer (sur cet appareil) */
+  payDay:0,               /* jour de paie (1-31), 0 = deviné d'après tes salaires saisis */
+  payDismissed:'',        /* rappel « jour de paie » déjà écarté pour cette paie */
+  txPreset:null           /* pré-remplissage ponctuel du formulaire de transaction */
 };
 var armed = new Set();
 
@@ -1652,6 +1656,11 @@ function dailyAllowance(today){
     var last = past.length ? past[past.length-1] : null;
     if(last && (!prevPay || last>prevPay)) prevPay = last;
   });
+  var pd = payDayInfo(ids, today);
+  if(pd && (pd.source==='setting' || !payday)){
+    payday = nextPayFromDay(pd.day, today);
+    prevPay = prevPayFromDay(pd.day, today);
+  }
   var end = payday || monthEnd;
   var days = payday ? dayDiff(today, payday) : dayDiff(today, monthEnd)+1;
   if(days < 1) days = 1;
@@ -1681,7 +1690,7 @@ function dailyAllowance(today){
   });
   var pace = elapsed>=3 ? Math.round(spent/elapsed)/100 : null;
   var level = available<=0 ? 'red' : (pace===null || pace<=perDay ? 'green' : (pace<=perDay*1.25 ? 'orange' : 'red'));
-  return {account:main, end:end, payday:payday, days:days, balance:balance/100, planned:planned/100, plannedCount:plannedCount,
+  return {account:main, end:end, payday:payday, paySource:pd ? pd.source : (payday ? 'rule' : null), days:days, balance:balance/100, planned:planned/100, plannedCount:plannedCount,
     available:available/100, perDay:perDay, pace:pace, level:level,
     projected: pace===null ? null : Math.round(available - pace*100*days)/100};
 }
@@ -1698,11 +1707,70 @@ function allowanceHTML(){
     paceLine = '<p class="allow-pace"><span class="pace-dot '+x.level+'"></span>'+words+' : tu dépenses '+fmtMoney(x.pace)+' par jour en moyenne'+
       (x.level!=='green' && x.projected!==null ? '. À ce rythme, tu finirais à '+fmtMoney(x.projected)+' le '+fmtDayShort(x.end).replace(/\.$/,'')+'.' : '.')+'</p>';
   }
+  var payHint = !x.payday ? '<p class="allow-note" style="margin-top:6px;">Indique ton jour de paie dans Réglages pour compter jusqu’à la paie plutôt qu’à la fin du mois.</p>' : '';
   return '<div class="card allow-card level-'+x.level+'">'+
     '<div class="hero-label">Reste à vivre'+(x.account ? ' · '+escapeHtml(x.account.name) : ' · tous les comptes')+'</div>'+
     '<div class="allow-main">'+big+'</div>'+
-    '<p class="allow-note">'+detail+'</p>'+paceLine+
+    '<p class="allow-note">'+detail+'</p>'+paceLine+payHint+
   '</div>';
+}
+/* Le jour de paie : celui des réglages, sinon le jour du dernier salaire
+   saisi (catégorie contenant « salaire » ou « paie ») sur le compte suivi,
+   depuis moins de deux mois. Le montant, lui, peut varier : seul le jour sert. */
+function isSalary(t){ var k = merchantKey(t.category||''); return t.type==='income' && (k.indexOf('salaire')!==-1 || k.indexOf('paie')!==-1); }
+function lastSalary(ids, today){
+  var best = null;
+  state.transactions.forEach(function(t){
+    if(!isSalary(t) || ids.indexOf(t.accountId)===-1 || t.date>today) return;
+    if(!best || t.date>best.date) best = t;
+  });
+  return best;
+}
+function payDayInfo(ids, today){
+  if(state.payDay>=1 && state.payDay<=31) return {day:state.payDay, source:'setting'};
+  var last = lastSalary(ids, today);
+  if(last && dayDiff(last.date, today)<=62) return {day:Number(last.date.slice(8,10)), source:'learned'};
+  return null;
+}
+function payDateIn(day, year, month){ return year+'-'+pad2(month)+'-'+pad2(Math.min(day, daysInMonth(year, month))); }
+function nextPayFromDay(day, today){
+  var y = Number(today.slice(0,4)), m = Number(today.slice(5,7));
+  var d = payDateIn(day, y, m);
+  if(d > today) return d;
+  m++; if(m>12){ m=1; y++; }
+  return payDateIn(day, y, m);
+}
+function prevPayFromDay(day, today){
+  var y = Number(today.slice(0,4)), m = Number(today.slice(5,7));
+  var d = payDateIn(day, y, m);
+  if(d <= today) return d;
+  m--; if(m<1){ m=12; y--; }
+  return payDateIn(day, y, m);
+}
+/* Rappel les 4 premiers jours de la paie, tant qu'aucun revenu n'est saisi
+   sur le compte suivi depuis 3 jours avant la date de paie. */
+function paydayReminder(today){
+  today = today || todayStr();
+  var main = applePayAccount();
+  var ids = main ? [main.id] : state.accounts.map(function(a){ return a.id; });
+  if(!ids.length) return null;
+  var pd = payDayInfo(ids, today);
+  if(!pd) return null;
+  var pay = prevPayFromDay(pd.day, today);
+  if(dayDiff(pay, today) > 3 || state.payDismissed===pay) return null;
+  var from = addDays(pay, -3);
+  var received = state.transactions.some(function(t){ return t.type==='income' && ids.indexOf(t.accountId)!==-1 && t.date>=from && t.date<=addDays(today,1); });
+  if(received) return null;
+  var last = lastSalary(ids, addDays(pay,-4));
+  return {date:pay, accountId:main ? main.id : state.accounts[0].id, lastAmount:last ? last.amount : null, category:last ? last.category : 'Salaire'};
+}
+function paydayBannerHTML(){
+  var r = paydayReminder();
+  if(!r) return '';
+  return '<div class="card unsorted-banner pay-banner"><div><strong>C’est la paie 💶</strong>'+
+    '<span class="faint small">Ton salaire est arrivé ? Saisis son montant'+(r.lastAmount ? ' (le mois dernier : '+fmtMoney(r.lastAmount)+')' : '')+' pour que le reste à vivre reparte du bon solde.</span></div>'+
+    '<div class="backup-actions"><button class="btn btn-primary btn-sm" data-act="enter-salary">Saisir mon salaire</button>'+
+    '<button class="btn btn-ghost btn-sm" data-act="salary-later" data-date="'+r.date+'">Pas encore</button></div></div>';
 }
 function fmtDayShort(iso){
   return new Intl.DateTimeFormat('fr-FR',{weekday:'short',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00'));
@@ -1995,6 +2063,7 @@ function renderDashboard(){
 
   html += inboxWaitingBannerHTML();
   html += unsortedBannerHTML(false);
+  html += paydayBannerHTML();
   html += subscriptionsBannerHTML();
   html += forecastHTML();
   html += '<div class="card chart-card"><h3>Évolution du solde — 6 derniers mois</h3>'+trendChartSVG()+'</div>';
@@ -2365,6 +2434,8 @@ function renderTransactionForm(){
   var date = editing? editing.date : todayStr();
   var category = editing? editing.category : '';
   var note = editing? (editing.note||'') : '';
+  var preset = !editing && state.txPreset;
+  if(preset){ type = preset.type; accountId = preset.accountId; category = preset.category; note = preset.note||''; date = preset.date||date; }
   slot.innerHTML =
     '<form class="card form-card" id="tx-form" data-edit-id="'+(editing?editing.id:'')+'">'+
       '<h3>'+(editing?'Modifier la transaction':'Nouvelle transaction')+'</h3>'+
@@ -2377,7 +2448,7 @@ function renderTransactionForm(){
       '<div class="field" id="tf-destination-field" hidden><label for="tf-destination">Compte destinataire</label><select id="tf-destination" name="toAccountId">'+state.accounts.map(function(a){return '<option value="'+escapeHtml(a.id)+'"'+(a.id===toAccountId?' selected':'')+'>'+escapeHtml(a.name)+'</option>';}).join('')+'</select></div>'+
       '<div class="field-grid">'+
         '<div class="field"><label for="tf-account" id="tf-account-label">Compte</label><select id="tf-account" name="accountId">'+state.accounts.map(function(a){return '<option value="'+a.id+'"'+(a.id===accountId?' selected':'')+'>'+escapeHtml(a.name)+'</option>';}).join('')+'</select></div>'+
-        '<div class="field"><label for="tf-amount">Montant (€)</label><input id="tf-amount" type="number" step="0.01" min="0.01" name="amount" required value="'+escapeHtml(amount)+'" placeholder="0.00"></div>'+
+        '<div class="field"><label for="tf-amount">Montant (€)</label><input id="tf-amount" type="number" step="0.01" min="0.01" name="amount" inputmode="decimal" required value="'+escapeHtml(amount)+'" placeholder="'+(preset && preset.hint ? escapeHtml(String(preset.hint)) : '0.00')+'"></div>'+
       '</div>'+
       '<div class="field-grid">'+
         '<div class="field"><label for="tf-date">Date</label><input id="tf-date" type="date" name="date" required value="'+date+'"></div>'+
@@ -2390,6 +2461,7 @@ function renderTransactionForm(){
         '<button type="button" class="btn btn-ghost" data-act="toggle-tx-form">Annuler</button>'+
       '</div>'+
     '</form>';
+  state.txPreset = null;
   updateTransactionFields();
 }
 function updateTransactionFields(){
@@ -3320,6 +3392,14 @@ function renderSettingsPage(){
       '</div>'+
     '</div>'+
     '<div class="card card-pad settings-section">'+
+      '<h3>Jour de paie</h3>'+
+      '<p class="lead">Sert au « reste à vivre » : combien dépenser par jour jusqu’à la prochaine paie. Seul le jour compte, le montant peut varier chaque mois. En automatique, l’app reprend le jour de ton dernier salaire saisi. Le jour de la paie, un rappel te propose de saisir le montant. Réglage propre à cet appareil.</p>'+
+      '<div class="field" style="max-width:320px;margin:0;"><label for="pay-day">Jour du mois</label>'+
+        '<select id="pay-day"><option value="0"'+(!state.payDay?' selected':'')+'>Automatique (d’après tes salaires)</option>'+
+          Array.from({length:31},function(_,i){ var d=i+1; return '<option value="'+d+'"'+(state.payDay===d?' selected':'')+'>Le '+d+(d===1?'er':'')+' du mois</option>'; }).join('')+
+        '</select></div>'+
+    '</div>'+
+    '<div class="card card-pad settings-section">'+
       '<h3>Thème de saison</h3>'+
       '<p class="lead">Neige, guirlande et couleurs de fête. En automatique, le thème de Noël s’affiche du 1er décembre au 6 janvier. Réglage propre à cet appareil.</p>'+
       '<div class="field" style="max-width:320px;margin:0;"><label for="festive-mode">Thème de Noël 🎄</label>'+
@@ -3584,6 +3664,8 @@ function loadUiPrefs(){
       if(NAV.some(function(n){ return n.id===u.page; })) state.page = u.page;
       if(typeof u.popRelay === 'string' && (!u.popRelay || validPhotoUrl(u.popRelay))) state.popRelay = u.popRelay;
       if(['auto','on','off'].indexOf(u.festive)!==-1) state.festive = u.festive;
+      if(Number.isInteger(u.payDay) && u.payDay>=0 && u.payDay<=31) state.payDay = u.payDay;
+      if(typeof u.payDismissed==='string') state.payDismissed = u.payDismissed;
       if(Array.isArray(u.subsIgnored)) state.subsIgnored = u.subsIgnored.filter(function(k){ return typeof k==='string'; }).slice(0,200);
     }
   }catch(err){}
@@ -3636,7 +3718,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -4297,6 +4379,13 @@ function handleAction(btn, act){
     }
   }
   else if(act==='sync-now'){ syncNow(true); }
+  else if(act==='enter-salary'){
+    var r = paydayReminder();
+    state.txPreset = {type:'income', accountId:r ? r.accountId : state.accounts[0].id, category:r ? r.category : 'Salaire', note:'Salaire', date:todayStr(), hint:r && r.lastAmount ? r.lastAmount.toFixed(2) : ''};
+    navigateTo('transactions'); state.showTxForm = true; state.editTxId = null; renderPageShell();
+    var amt = document.getElementById('tf-amount'); if(amt){ amt.focus(); if(amt.scrollIntoView) amt.scrollIntoView({block:'center'}); }
+  }
+  else if(act==='salary-later'){ state.payDismissed = btn.getAttribute('data-date')||''; saveUiPrefs(); renderPageShell(); }
   else if(act==='sub-accept'){ if(acceptSubscription(btn.getAttribute('data-key'))) renderPageShell(); }
   else if(act==='sub-ignore'){ ignoreSubscription(btn.getAttribute('data-key')); renderPageShell(); showToast('Suggestion ignorée sur cet appareil.'); }
   else if(act==='quick-classify'){
@@ -4353,6 +4442,11 @@ document.addEventListener('change', function(e){
     }).catch(function(err){ showToast('Impossible d’utiliser cette photo : '+err.message, true); });
   }
   if(e.target.id==='reset-downloaded') updateResetButton();
+  if(e.target.id==='pay-day'){
+    state.payDay = Math.max(0, Math.min(31, parseInt(e.target.value,10)||0));
+    saveUiPrefs();
+    showToast(state.payDay ? 'Jour de paie : le '+state.payDay+(state.payDay===1?'er':'')+' du mois.' : 'Jour de paie deviné d’après tes salaires.');
+  }
   if(e.target.id==='festive-mode'){
     state.festive = e.target.value;
     saveUiPrefs();
