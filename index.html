@@ -187,6 +187,12 @@
   .pop-typed-actions{display:flex;flex-wrap:wrap;gap:8px;}
   .pop-typed-actions .btn{flex:1;justify-content:center;}
   .pop-more{width:100%;margin-top:12px;justify-content:center;}
+  .pop-last{margin-bottom:16px;border-left:3px solid var(--forest);}
+  .pop-last-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;}
+  .pop-last-title{font-size:12px;font-weight:800;color:var(--forest);}
+  .pop-last .icon-btn{width:36px;height:36px;}
+  .pf-url-row{display:flex;gap:8px;align-items:stretch;}
+  .pf-url-row input{flex:1;min-width:0;}
   /* une longue recherche (code-barres, nom à rallonge) passe à la ligne au lieu de déborder */
   .pop-online .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:center;}
   .pop-section-title{margin:0 0 12px;font:10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);}
@@ -3032,6 +3038,38 @@ function samePopNumber(number, exceptId){
 function popSearchUrl(query){
   return 'https://www.google.com/search?tbm=isch&q='+encodeURIComponent('Funko Pop '+String(query||'').trim());
 }
+/* Recherche sur le site officiel, à ouvrir dans Safari (l'app ne lit pas ce site). */
+function funkoSearchUrl(query){
+  return 'https://funko.com/search?q='+encodeURIComponent(String(query||'').trim());
+}
+/* Photo d'une Pop déjà enregistrée : prise avec l'appareil, ou adresse
+   d'image collée (rapatriée comme vraie photo quand le site le permet). */
+function setPopPhotoBlob(id, blob){
+  var p = state.pops.find(function(x){ return x.id===id; });
+  if(!p) return false;
+  if(p.photoId) forgetPhoto(p.photoId);
+  p.photoId = addPhoto(blob); delete p.photoUrl;
+  stamp(p);
+  return persist();
+}
+function setPopPhotoUrl(id, url){
+  var p = state.pops.find(function(x){ return x.id===id; });
+  url = String(url||'').trim();
+  if(!p || !validPhotoUrl(url)) return false;
+  if(p.photoId){ forgetPhoto(p.photoId); delete p.photoId; }
+  p.photoUrl = url;
+  stamp(p);
+  var ok = persist();
+  adoptRemotePhoto(id, url);
+  return ok;
+}
+/* Lit une adresse d'image dans le presse-papiers (Safari demande la permission
+   une fois). Sans accès au presse-papiers, on la demande. */
+function readImageUrlFromClipboard(){
+  var ask = function(){ var v = window.prompt('Colle ici l’adresse de l’image :'); return Promise.resolve(v||''); };
+  if(!navigator.clipboard || !navigator.clipboard.readText) return ask();
+  return navigator.clipboard.readText().then(function(t){ return String(t||'').trim(); }, ask);
+}
 function popQuery(p){ return (p.series ? p.series+' ' : '')+p.name+' '+p.number; }
 function validPop(data){
   var good = !!data.number && data.number.length<=20 && !!data.name && data.name.length<=80 &&
@@ -3446,7 +3484,7 @@ function renderPopForm(){
           '<a class="btn btn-ghost btn-sm" id="pf-search-link" target="_blank" rel="noopener noreferrer">'+icon('search')+' Chercher cette Pop en ligne</a>'+
         '</div>'+
       '</div></div>'+
-      '<div class="field"><label for="pf-photo-url">Ou lien d’une image (optionnel)</label><input id="pf-photo-url" type="url" name="photoUrl" maxlength="2000" autocomplete="off" value="'+escapeHtml(v.photoUrl||'')+'" placeholder="https://…"><span class="faint small">Sur une image trouvée en ligne : appui long, « Copier l’adresse de l’image », puis colle-la ici. Une photo prise ou choisie l’emporte sur le lien.</span></div>'+
+      '<div class="field"><label for="pf-photo-url">Ou lien d’une image (optionnel)</label><div class="pf-url-row"><input id="pf-photo-url" type="url" name="photoUrl" maxlength="2000" autocomplete="off" value="'+escapeHtml(v.photoUrl||'')+'" placeholder="https://…"><button type="button" class="btn btn-ghost btn-sm" data-act="pf-paste-photo">📋 Coller</button></div><span class="faint small">Sur une image trouvée en ligne : appui long, « Copier l’adresse de l’image », puis colle-la ici. Une photo prise ou choisie l’emporte sur le lien.</span></div>'+
       '<div class="form-actions">'+
         '<button type="submit" class="btn btn-primary">'+(editing?'Enregistrer':'Ajouter')+'</button>'+
         '<button type="button" class="btn btn-ghost" data-act="toggle-pop-form">Annuler</button>'+
@@ -3724,7 +3762,7 @@ function quickAddPop(r, status){
   var existing = suggestionPop(r);
   if(existing){
     if(existing.status===status){ showToast(existing.status==='owned' ? 'Déjà dans ta collection.' : 'Déjà dans tes recherchées.'); return 'same'; }
-    existing.status = status; stamp(existing);
+    existing.status = status; stamp(existing); state.lastPopId = existing.id;
     if(persist()) showToast(status==='owned' ? '#'+existing.number+' '+existing.name+' passe dans ta collection 🎉' : '#'+existing.number+' '+existing.name+' repasse dans les recherchées.');
     return 'moved';
   }
@@ -3734,6 +3772,7 @@ function quickAddPop(r, status){
   if(!validPop(data)) return 'invalid';
   createPop(data);
   if(data.photoUrl) adoptRemotePhoto(data.id, data.photoUrl);
+  state.lastPopId = data.id;
   return 'added';
 }
 function renderPopSuggest(){
@@ -3783,6 +3822,22 @@ function renderPopSuggest(){
     }
     if(notes.length) html += '<p class="faint small pop-suggest-note">'+notes.map(escapeHtml).join(' · ')+'</p>';
   }
+  var last = state.lastPopId ? state.pops.find(function(x){ return x.id===state.lastPopId; }) : null;
+  if(last){
+    var hasPhoto = !!(last.photoId || last.photoUrl);
+    html = '<div class="card card-pad pop-last">'+
+      '<div class="pop-last-head"><span class="pop-last-title">'+(last.status==='owned' ? '✓ Ajoutée à ta collection' : '♡ Ajoutée à tes recherchées')+'</span>'+
+        '<button class="icon-btn" data-act="pop-last-close" aria-label="Fermer">✕</button></div>'+
+      '<strong>#'+escapeHtml(last.number)+' '+escapeHtml(last.name)+'</strong>'+(last.series ? '<span class="faint small"> · '+escapeHtml(last.series)+'</span>' : '')+
+      '<p class="faint small" style="margin:6px 0 10px;">'+(hasPhoto ? 'Elle a déjà une photo. Tu peux la remplacer :' : 'Sans photo pour l’instant :')+'</p>'+
+      '<div class="pop-typed-actions">'+
+        '<label class="btn btn-primary btn-sm" style="cursor:pointer;">📷 Prendre une photo<input type="file" accept="image/*" capture="environment" data-pop-photo="'+last.id+'" style="display:none;"></label>'+
+        '<button class="btn btn-ghost btn-sm" data-act="pop-paste-photo" data-id="'+last.id+'">📋 Coller la photo</button>'+
+        '<a class="btn btn-ghost btn-sm" href="'+escapeHtml(funkoSearchUrl(last.name))+'" target="_blank" rel="noopener noreferrer">funko.com</a>'+
+      '</div>'+
+      '<p class="faint small" style="margin:8px 0 0;">Sur funko.com : appui long sur la photo, « Copier l’adresse de l’image », puis reviens ici et touche « Coller la photo ».</p>'+
+    '</div>'+html;
+  }
   var typed = parsePopQuery(q);
   suggest.typed = typed;
   var typedMine = typed && typed.number && typed.name ? suggestionPop(typed) : null;
@@ -3799,7 +3854,10 @@ function renderPopSuggest(){
           '<button class="btn btn-ghost btn-sm" data-act="pop-add-from-search">Modifier avant</button>'+
         '</div>')
       : '')+
-    '<a class="btn btn-ghost btn-sm" href="'+escapeHtml(popSearchUrl(q))+'" target="_blank" rel="noopener noreferrer">'+icon('search')+' Chercher la photo sur Google Images</a>'+
+    '<div class="pop-typed-actions">'+
+      '<a class="btn btn-ghost btn-sm" href="'+escapeHtml(funkoSearchUrl(typed && typed.name ? typed.name : q))+'" target="_blank" rel="noopener noreferrer">'+icon('search')+' Voir sur funko.com</a>'+
+      '<a class="btn btn-ghost btn-sm" href="'+escapeHtml(popSearchUrl(q))+'" target="_blank" rel="noopener noreferrer">'+icon('image')+' Google Images</a>'+
+    '</div>'+
   '</div>';
   wrap.innerHTML = html;
 }
@@ -4836,6 +4894,18 @@ function handleAction(btn, act){
   else if(act==='toggle-pop-form'){ if(state.showPopForm){ closePopForm(); } else { openPopForm(null, null); } }
   else if(act==='edit-pop'){ openPopForm(btn.getAttribute('data-id'), null); }
   else if(act==='pop-add-from-search'){ var tp = parsePopQuery(state.popFilters.search); openPopForm(null, tp && tp.name ? {number:tp.number, name:tp.name, series:tp.series} : prefillFromSearch(state.popFilters.search)); }
+  else if(act==='pop-last-close'){ state.lastPopId = null; renderPopSuggest(); }
+  else if(act==='pop-paste-photo' || act==='pf-paste-photo'){
+    var ppid = btn.getAttribute('data-id');
+    readImageUrlFromClipboard().then(function(url){
+      if(!validPhotoUrl(url)){ showToast('Le presse-papiers ne contient pas d’adresse d’image (https://…). Sur la photo : appui long, « Copier l’adresse de l’image ».', true); return; }
+      if(act==='pf-paste-photo'){
+        var inp = document.getElementById('pf-photo-url'); if(inp){ inp.value = url; clearPopDraft(); renderPopPreview(); updatePopFormHints(); }
+        return;
+      }
+      if(setPopPhotoUrl(ppid, url)){ showToast('Photo ajoutée.'); renderPopList(); renderPopSuggest(); }
+    });
+  }
   else if(act==='pop-more'){ suggest.shown = (suggest.shown||12)+24; renderPopSuggest(); }
   else if(act==='pop-quick-typed'){
     var tdone = quickAddPop(suggest.typed, btn.getAttribute('data-status'));
@@ -4969,6 +5039,13 @@ document.addEventListener('change', function(e){
     var f = e.target.files && e.target.files[0];
     importDataFromFile(f);
     e.target.value = '';
+  }
+  if(e.target.getAttribute && e.target.getAttribute('data-pop-photo')){
+    var pfile = e.target.files && e.target.files[0], pid = e.target.getAttribute('data-pop-photo');
+    e.target.value = '';
+    if(pfile) compressPhoto(pfile).then(function(blob){
+      if(setPopPhotoBlob(pid, blob)){ showToast('Photo ajoutée.'); renderPopList(); renderPopSuggest(); }
+    }).catch(function(err){ showToast('Impossible d’utiliser cette photo : '+err.message, true); });
   }
   if(e.target.id==='pf-photo'){
     var file = e.target.files && e.target.files[0];
@@ -5176,7 +5253,7 @@ document.addEventListener('change', function(e){
 document.addEventListener('input', function(e){
   if(e.target.id==='reset-word') updateResetButton();
   if(e.target.id==='f-search'){ state.txFilters.search = e.target.value; renderTransactionsTable(); }
-  if(e.target.id==='pop-search'){ state.popFilters.search = e.target.value; renderPopList(); searchPopSuggestions(e.target.value); }
+  if(e.target.id==='pop-search'){ state.lastPopId = null; state.popFilters.search = e.target.value; renderPopList(); searchPopSuggestions(e.target.value); }
   if(e.target.id==='pf-number' || e.target.id==='pf-name' || e.target.id==='pf-photo-url'){ updatePopFormHints(); if(e.target.id==='pf-photo-url') renderPopPreview(); else formCatalogSearch(); }
 });
 
