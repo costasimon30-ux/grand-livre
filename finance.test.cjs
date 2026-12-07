@@ -547,3 +547,23 @@ test('batch Pop add: the shelf list is parsed, matched by number, then added at 
  assert.equal(by('Winnie the Pooh [Flocked]').note,'floqué');assert.equal(c.state.pops.length,6);
  assert.deepEqual(plain(c.addBatchPops(b,'owned')),{added:0,skipped:5},'running it twice adds nothing');
 });
+test('Pop collection by licence: grouped, accents merged, biggest first, sorted by number',()=>{
+ const c=setup();const P=(id,number,name,series,status='owned')=>({id,number,name,series,status,updatedAt:1});
+ const g=plain(c.popLicenceGroups([P('a','884','Espeon','Pokemon'),P('b','25','Pikachu','Pokémon','wanted'),P('c','1','Darth Vader','Star Wars'),P('d','SE','Sulley',''),P('e','10','Pichu','pokemon')]));
+ assert.deepEqual(g.map(x=>[x.label,x.pops.map(p=>p.number),x.owned]),[['Pokemon',['10','25','884'],2],['Star Wars',['1'],1],['Sans licence',['SE'],1]]);
+});
+test('monthly automatic backup: once a month, accepted if another device did it, keeps the last 12',async()=>{
+ const c=setup();c.btoa=s=>Buffer.from(s,'binary').toString('base64');c.sync.token='t';c.sync.owner='o';c.sync.repo='grand-livre-data';c.sync.path='grand-livre.json';c.todayStr=()=> '2026-12-07';
+ const calls=[];let existing=false;
+ c.fetch=(url,opt={})=>{calls.push((opt.method||'GET')+' '+url.split('/contents/')[1].split('?')[0]);
+  if(opt.method==='PUT') return Promise.resolve(existing?{ok:false,status:422,text:()=>Promise.resolve('{"message":"Invalid request. \\"sha\\" wasn\'t supplied."}')}:{ok:true,status:201,text:()=>Promise.resolve('{}')});
+  if(opt.method==='DELETE') return Promise.resolve({ok:true,status:200,text:()=>Promise.resolve('')});
+  const names=['grand-livre-2025-10.json','grand-livre-2025-11.json'].concat(Array.from({length:12},(_,i)=>'grand-livre-2026-'+String(i+1).padStart(2,'0')+'.json'),['notes.txt']);
+  return Promise.resolve({ok:true,status:200,json:()=>Promise.resolve(names.map(n=>({name:n,path:'sauvegardes/auto/'+n,sha:'s-'+n})))});};
+ assert.equal(await c.runAutoBackup(),true);
+ assert.deepEqual(calls,['PUT sauvegardes/auto/grand-livre-2026-12.json','GET sauvegardes/auto','DELETE sauvegardes/auto/grand-livre-2025-11.json','DELETE sauvegardes/auto/grand-livre-2025-10.json']);
+ assert.equal(c.sync.autoBackupMonth,'2026-12');calls.length=0;
+ assert.equal(await c.runAutoBackup(),false,'already done this month');assert.deepEqual(calls,[]);
+ c.sync.autoBackupMonth='';existing=true;assert.equal(await c.runAutoBackup(),true,'another device already did it');
+ c.sync.autoBackupMonth='';c.sync.autoBackup=false;calls.length=0;assert.equal(await c.runAutoBackup(),false);assert.deepEqual(calls,[]);
+});
