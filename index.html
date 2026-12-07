@@ -308,6 +308,20 @@
   .report-top{margin-top:6px;}
   .report-card-line{margin:8px 0 0;font-size:12px;color:var(--ink-soft);}
   .siri-url{display:block;margin-top:4px;padding:8px 10px;border-radius:8px;background:var(--bg-sunken);font-size:11px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;}
+  /* ce que je dois */
+  .owed-hero{padding:24px;margin-bottom:16px;}
+  .owed-amount{font-size:40px;font-weight:800;line-height:1.1;margin-top:6px;}
+  .owed-actions{display:flex;flex-wrap:wrap;gap:10px;}
+  .owed-actions .btn{flex:1;min-width:140px;justify-content:center;}
+  .owed-list{overflow:hidden;}
+  .owed-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);}
+  .owed-row:last-child{border-bottom:0;}
+  .owed-main{display:flex;flex-direction:column;min-width:0;}
+  .owed-main strong{overflow-wrap:anywhere;}
+  .owed-ico{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;font-weight:800;background:color-mix(in srgb,var(--clay) 18%,transparent);color:var(--clay);}
+  .owed-ico.repay{background:color-mix(in srgb,var(--forest) 18%,transparent);color:var(--forest);}
+  .owed-row .amt{white-space:nowrap;}
+  .owed-banner{border-left-color:var(--clay);}
   /* abonnements détectés */
   .subs-card{padding:20px 24px;margin-bottom:16px;}
   .subs-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);}
@@ -654,6 +668,7 @@ var NAV = [
   {id:'recurring', label:'Récurrent', icon:'repeat'},
   {id:'accounts', label:'Comptes', icon:'wallet'},
   {id:'charges', label:'Compte Charge', icon:'receipt'},
+  {id:'owed', label:'Ce que je dois', icon:'heart'},
   {id:'pops', label:'Collection Pop', icon:'star'},
   {id:'settings', label:'Réglages', icon:'gear'}
 ];
@@ -665,6 +680,7 @@ function icon(name){
     swap:'<path d="M4 8h13l-3.2-3.2"/><path d="M20 16H7l3.2 3.2"/>',
     wallet:'<rect x="3" y="6.5" width="18" height="12" rx="2.2"/><path d="M3 10.5h18"/><circle cx="16.8" cy="14.5" r="1.1" fill="currentColor" stroke="none"/>',
     plus:'<path d="M12 5v14M5 12h14"/>',
+    heart:'<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20Z"/>',
     edit:'<path d="M4 20l.9-4 11-11a1.6 1.6 0 0 1 2.3 0l.8.8a1.6 1.6 0 0 1 0 2.3L8 19l-4 1Z"/>',
     trash:'<path d="M4.5 7h15M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7m-8 0 .9 12.3a1.2 1.2 0 0 0 1.2 1.1h6.4a1.2 1.2 0 0 0 1.2-1.1L16.5 7"/>',
     repeat:'<path d="M17 2.5l4 4-4 4"/><path d="M3 11.5v-1a4 4 0 0 1 4-4h14"/><path d="M7 21.5l-4-4 4-4"/><path d="M21 12.5v1a4 4 0 0 1-4 4H3"/>',
@@ -696,10 +712,11 @@ var state = {
   recurring:[],
   charges:[],          /* lignes du compte charges, indépendantes des transactions */
   pops:[],             /* collection de figurines Funko Pop, sans lien avec les comptes */
+  debts:[],            /* ce que je dois à ma compagne : avances (debt) et remboursements (repay) */
   budget:{targets:{}, updatedAt:0},
   /* Ce qui a été supprimé, et quand. Sans cette trace, une suppression faite
      sur un appareil serait ressuscitée par l'autre à la fusion suivante. */
-  tombstones:{accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}},
+  tombstones:{accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}, debts:{}},
   meta:{lastExportAt:null, snoozeUntil:null},
   loaded:false,
   storageAvailable:true,
@@ -739,7 +756,7 @@ var syncTimer = null;
 function now(){ return Date.now(); }
 function stamp(rec){ rec.updatedAt = now(); return rec; }
 function tombs(kind){
-  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}};
+  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}, debts:{}};
   if(!state.tombstones[kind]) state.tombstones[kind] = {};
   return state.tombstones[kind];
 }
@@ -846,8 +863,8 @@ function validatePayload(input, checkReferences){
   if(!object(input) || (input.app && input.app!=='grand-livre')) fail('ce fichier ne correspond pas à Grand Livre.');
   if(input.formatVersion!==undefined && (!Number.isInteger(input.formatVersion) || input.formatVersion<1 || input.formatVersion>4)) fail('version de sauvegarde non prise en charge. Mets l’application à jour.');
   var data=JSON.parse(JSON.stringify(input));
-  ['accounts','transactions','recurring','charges','pops'].forEach(function(kind){
-    if(data[kind]===undefined && (kind==='recurring'||kind==='charges'||kind==='pops')) data[kind]=[];
+  ['accounts','transactions','recurring','charges','pops','debts'].forEach(function(kind){
+    if(data[kind]===undefined && kind!=='accounts' && kind!=='transactions') data[kind]=[];
     if(!Array.isArray(data[kind])) fail('collection '+kind+' absente ou incorrecte.');
     var seen=new Set();
     data[kind].forEach(function(r){if(!object(r)||!id(r.id)||seen.has(r.id)||!timestamp(r.updatedAt)) fail('identifiant ou horodatage incorrect dans '+kind+'.');seen.add(r.id);});
@@ -878,13 +895,16 @@ function validatePayload(input, checkReferences){
     if(!text(p.number)||!p.number.trim()||!text(p.name)||!p.name.trim()||!['owned','wanted'].includes(p.status)||(p.series!==undefined&&!text(p.series))||(p.note!==undefined&&!text(p.note))) fail('Pop de la collection incorrecte.');
     if((p.photoId!==undefined&&!id(p.photoId))||(p.photoUrl!==undefined&&!validPhotoUrl(p.photoUrl))) fail('photo de Pop incorrecte.');
   });
+  data.debts.forEach(function(d){
+    if(!['debt','repay'].includes(d.type)||!money(d.amount,true)||!validDate(d.date)||(d.label!==undefined&&!text(d.label))||(d.txId!==undefined&&!id(d.txId))) fail('ligne « ce que je dois » incorrecte.');
+  });
   data.budget=data.budget||{targets:{}};if(!object(data.budget)) fail('budget incorrect.');
   data.budget.targets=data.budget.targets||{};data.budget.ts=data.budget.ts||{};
   if(!object(data.budget.targets)||!object(data.budget.ts)) fail('objectifs incorrects.');
   Object.keys(data.budget.targets).forEach(function(k){if(!money(data.budget.targets[k],false)||data.budget.targets[k]<0) fail('objectif incorrect.');});
   Object.keys(data.budget.ts).forEach(function(k){if(!timestamp(data.budget.ts[k])) fail('horodatage de budget incorrect.');});
   data.tombstones=data.tombstones||{};if(!object(data.tombstones)) fail('suppressions incorrectes.');
-  ['accounts','transactions','recurring','charges','pops'].forEach(function(kind){
+  ['accounts','transactions','recurring','charges','pops','debts'].forEach(function(kind){
     var tomb=data.tombstones[kind]||{};if(!object(tomb)) fail('suppressions incorrectes.');
     Object.keys(tomb).forEach(function(k){if(!id(k)||!timestamp(tomb[k])) fail('suppression incorrecte.');});data.tombstones[kind]=tomb;
   });
@@ -928,11 +948,13 @@ function normalizeState(){
   adoptRecords(state.charges);
   if(!Array.isArray(state.pops)) state.pops = [];
   adoptRecords(state.pops);
+  if(!Array.isArray(state.debts)) state.debts = [];
+  adoptRecords(state.debts);
   if(!state.budget) state.budget = {targets:{}};
   if(!state.budget.targets) state.budget.targets = {};
   if(!state.budget.ts) state.budget.ts = {};
   if(!state.tombstones) state.tombstones = {};
-  ['accounts','transactions','recurring','charges','pops'].forEach(function(k){
+  ['accounts','transactions','recurring','charges','pops','debts'].forEach(function(k){
     if(!state.tombstones[k]) state.tombstones[k] = {};
   });
 }
@@ -947,6 +969,7 @@ function loadState(){
       state.recurring = parsed.recurring || [];
       state.charges = parsed.charges || [];
       state.pops = parsed.pops || [];
+      state.debts = parsed.debts || [];
       state.budget = parsed.budget || {targets:{}};
       state.tombstones = parsed.tombstones || null;
       state.meta = parsed.meta || {lastExportAt:null, snoozeUntil:null};
@@ -964,7 +987,7 @@ function dataPayload(){
   return {
     app:'grand-livre', formatVersion:4,
     accounts:state.accounts, transactions:state.transactions, recurring:state.recurring,
-    charges:state.charges, pops:state.pops, budget:state.budget, tombstones:state.tombstones
+    charges:state.charges, pops:state.pops, debts:state.debts, budget:state.budget, tombstones:state.tombstones
   };
 }
 function persist(opts){
@@ -1888,6 +1911,7 @@ function siriSummary(today){
                      : a.name+' : '+speakMoney(l.left)+' disponibles aujourd’hui.');
     data[merchantKey(a.name).replace(/\s+/g,'_')||'carte'] = l.off ? 0 : l.left;
   });
+  if(owedBalance()>0) parts.push('Tu dois '+speakMoney(owedBalance())+' à '+OWED_NAME+'.');
   var unsorted = unsortedCount();
   if(unsorted) parts.push(unsorted+' dépense'+(unsorted>1?'s':'')+' à classer.');
   data.phrase = parts.join(' ');
@@ -1929,6 +1953,104 @@ function writeSiriSummary(){
     saveSyncSettings();
     return true;
   }).catch(function(err){ sync.siriError = (err&&err.message)||'erreur'; return false; });
+}
+
+/* ---------- ce que je dois à ma compagne ----------
+   Un simple compteur : chaque avance qu'elle fait pour moi s'ajoute, chaque
+   remboursement se retire. Un remboursement peut aussi enregistrer la sortie
+   d'argent sur un de mes comptes (catégorie « Remboursement »). */
+var OWED_NAME = 'ma compagne';
+function owedBalance(){
+  return (state.debts||[]).reduce(function(s,d){ return s + (d.type==='debt' ? cents(d.amount) : -cents(d.amount)); },0)/100;
+}
+function owedTotals(){
+  var t = {debt:0, repay:0};
+  (state.debts||[]).forEach(function(d){ t[d.type] += cents(d.amount); });
+  return {debt:t.debt/100, repay:t.repay/100};
+}
+function addOwed(type, amount, label, date, accountId){
+  amount = Math.round(Math.abs(Number(amount))*100)/100;
+  if(!(amount>0) || !Number.isSafeInteger(cents(amount)) || !validDate(date) || ['debt','repay'].indexOf(type)===-1) return false;
+  var rec = {id:genId(), type:type, amount:amount, date:date, label:String(label||'').replace(/\s+/g,' ').trim().slice(0,80)};
+  if(type==='repay' && accountId && state.accounts.some(function(a){ return a.id===accountId; })){
+    var tx = {type:'expense', accountId:accountId, amount:amount, category:'Remboursement', date:date, note:'Remboursement à '+OWED_NAME+(rec.label ? ' : '+rec.label : '')};
+    if(validTransaction(tx)){
+      tx.id = genId(); tx.createdAt = new Date().toISOString(); stamp(tx);
+      state.transactions.unshift(tx);
+      state.transactions.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); });
+      rec.txId = tx.id;
+    }
+  }
+  if(!rec.label) delete rec.label;
+  stamp(rec);
+  state.debts.push(rec);
+  state.debts.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:(b.updatedAt-a.updatedAt)); });
+  return persist();
+}
+function deleteOwed(id){
+  var rec = (state.debts||[]).find(function(d){ return d.id===id; });
+  if(!rec) return false;
+  markDeleted('debts', id);
+  state.debts = state.debts.filter(function(d){ return d.id!==id; });
+  if(rec.txId && state.transactions.some(function(t){ return t.id===rec.txId; })){
+    markDeleted('transactions', rec.txId);
+    state.transactions = state.transactions.filter(function(t){ return t.id!==rec.txId; });
+  }
+  return persist();
+}
+function owedSummaryText(){
+  var b = owedBalance();
+  if(b>0) return 'Je dois '+fmtMoney(b)+' à '+OWED_NAME;
+  if(b<0) return OWED_NAME.charAt(0).toUpperCase()+OWED_NAME.slice(1)+' me doit '+fmtMoney(-b);
+  return 'Je ne dois rien à '+OWED_NAME;
+}
+function owedDashboardHTML(){
+  if(!(state.debts||[]).length) return '';
+  var b = owedBalance();
+  return '<div class="card unsorted-banner owed-banner"><div><strong>'+escapeHtml(owedSummaryText())+(b>0?'':' 🎉')+'</strong>'+
+    '<span class="faint small">'+(b>0 ? 'Ajoute ses avances et tes remboursements dans « Ce que je dois ».' : 'Tout est réglé.')+'</span></div>'+
+    '<button class="btn btn-ghost btn-sm" data-act="nav" data-page="owed">Voir</button></div>';
+}
+function renderOwedPage(){
+  var c = document.getElementById('content');
+  var b = owedBalance(), t = owedTotals(), main = applePayAccount();
+  var form = state.owedForm;   /* null | 'debt' | 'repay' */
+  var html = '<div class="page-head"><div><p class="muted">Ce que '+OWED_NAME+' a avancé pour toi, et ce que tu lui as remboursé.</p></div></div>';
+  html += '<div class="card owed-hero">'+
+    '<div class="hero-label">'+(b>=0 ? 'Je lui dois' : 'Elle me doit')+'</div>'+
+    '<div class="owed-amount mono '+(b>0?'neg':'pos')+'">'+fmtMoney(Math.abs(b))+'</div>'+
+    '<p class="faint small" style="margin:4px 0 14px;">Avancé par elle : '+fmtMoney(t.debt)+' · Remboursé : '+fmtMoney(t.repay)+'</p>'+
+    '<div class="owed-actions"><button class="btn btn-ghost" data-act="owed-repay"'+(b>0?'':' disabled')+'>Je la rembourse</button></div>'+
+  '</div>';
+  if(form){
+    var repay = form==='repay';
+    html += '<form class="card form-card" id="owed-form" data-type="'+form+'">'+
+      '<h3>'+(repay ? 'Je la rembourse' : 'Elle a avancé pour moi')+'</h3>'+
+      '<div class="field-grid">'+
+        '<div class="field"><label for="ow-amount">Montant (€)</label><input id="ow-amount" type="number" step="0.01" min="0.01" name="amount" inputmode="decimal" required value="'+(repay && b>0 ? b.toFixed(2) : '')+'" placeholder="0.00"></div>'+
+        '<div class="field"><label for="ow-date">Date</label><input id="ow-date" type="date" name="date" required value="'+todayStr()+'"></div>'+
+      '</div>'+
+      '<div class="field"><label for="ow-label">'+(repay ? 'Note (facultatif)' : 'Pour quoi ? (facultatif)')+'</label><input id="ow-label" type="text" name="label" maxlength="80" placeholder="'+(repay ? 'Ex. virement' : 'Ex. courses, resto, place de ciné')+'"></div>'+
+      (repay ? '<label class="check-row"><input type="checkbox" name="record" checked> Enregistrer la sortie d’argent sur mon compte</label>'+
+        '<div class="field"><label for="ow-account">Compte débité</label><select id="ow-account" name="accountId">'+state.accounts.map(function(a){ return '<option value="'+a.id+'"'+(main&&a.id===main.id?' selected':'')+'>'+escapeHtml(a.name)+'</option>'; }).join('')+'</select>'+
+        '<span class="faint small">Ajoute une dépense « Remboursement » à ce compte, pour que ton solde suive.</span></div>' : '')+
+      '<div class="form-actions"><button type="submit" class="btn btn-primary">'+(repay ? 'Enregistrer le remboursement' : 'Ajouter')+'</button>'+
+      '<button type="button" class="btn btn-ghost" data-act="owed-cancel">Annuler</button></div>'+
+    '</form>';
+  }
+  var list = state.debts||[];
+  html += '<div class="card owed-list">'+(list.length ? list.map(function(d){
+    var key = 'owed:'+d.id, debt = d.type==='debt';
+    return '<div class="owed-row">'+
+      '<span class="owed-ico '+(debt?'debt':'repay')+'">'+(debt?'＋':'✓')+'</span>'+
+      '<div class="owed-main"><strong>'+escapeHtml(d.label || (debt ? 'Avance' : 'Remboursement'))+'</strong>'+
+        '<span class="faint small">'+(debt ? 'Elle a avancé' : 'Je l’ai remboursée')+' · '+fmtDate(d.date)+(d.txId ? ' · enregistré sur mon compte' : '')+'</span></div>'+
+      '<span class="amt mono '+(debt?'neg':'pos')+'">'+(debt?'+':'−')+fmtMoney(d.amount)+'</span>'+
+      '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="owed-del" data-id="'+d.id+'" aria-label="Supprimer">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
+    '</div>';
+  }).join('') : '<div class="card-pad empty">Rien pour l’instant. Quand elle avance de l’argent pour toi, touche « Ajouter une avance » en haut.</div>')+'</div>';
+  c.innerHTML = html;
+  if(form){ var f = document.getElementById('ow-amount'); if(f){ f.focus(); if(f.scrollIntoView) f.scrollIntoView({block:'center'}); } }
 }
 
 /* ---------- abonnements détectés ----------
@@ -2091,10 +2213,11 @@ var QUICK_ADD = {
   recurring:['new-recurring','Nouvelle récurrence'],
   accounts:['new-account','Nouveau compte'],
   charges:['charge-focus-add','Nouvelle ligne'],
-  pops:['new-pop','Nouvelle Pop']
+  pops:['new-pop','Nouvelle Pop'],
+  owed:['owed-add','Ajouter une avance']
 };
 function pageTitle(p){
-  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', charges:'Compte Charge', pops:'Collection Pop', settings:'Réglages'}[p];
+  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', charges:'Compte Charge', owed:'Ce que je dois', pops:'Collection Pop', settings:'Réglages'}[p];
 }
 /* ---------- menu burger ---------- */
 function menuOpen(){ return !document.getElementById('nav-menu').hidden; }
@@ -2159,6 +2282,7 @@ function renderPageShell(){
   else if(state.page==='transactions') renderTransactionsPage();
   else if(state.page==='recurring') renderRecurringPage();
   else if(state.page==='charges') renderChargesPage();
+  else if(state.page==='owed') renderOwedPage();
   else if(state.page==='pops') renderPopsPage();
   else if(state.page==='settings') renderSettingsPage();
 }
@@ -2220,6 +2344,7 @@ function renderDashboard(){
   html += inboxWaitingBannerHTML();
   html += unsortedBannerHTML(false);
   html += paydayBannerHTML();
+  html += owedDashboardHTML();
   html += subscriptionsBannerHTML();
   html += forecastHTML();
   html += '<div class="card chart-card"><h3>Évolution du solde — 6 derniers mois</h3>'+trendChartSVG()+'</div>';
@@ -3818,11 +3943,12 @@ function mergeRemoteIntoState(remote){
   var r=mergeCollection(state.recurring,tombs('recurring'),remote.recurring,rTomb.recurring);
   var ch=mergeCollection(state.charges,tombs('charges'),remote.charges,rTomb.charges);
   var po=mergeCollection(state.pops,tombs('pops'),remote.pops,rTomb.pops);
-  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,charges:ch.records,pops:po.records,
-    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,charges:ch.tombstones,pops:po.tombstones},budget:mergeBudget(state.budget,remote.budget)});
+  var de=mergeCollection(state.debts||[],tombs('debts'),remote.debts,rTomb.debts);
+  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,charges:ch.records,pops:po.records,debts:de.records,
+    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,charges:ch.tombstones,pops:po.tombstones,debts:de.tombstones},budget:mergeBudget(state.budget,remote.budget)});
   merged=validatePayload(merged,true);
   state.accounts=merged.accounts;state.transactions=merged.transactions.sort(function(x,y){return x.date<y.date?1:(x.date>y.date?-1:0);});
-  state.recurring=merged.recurring;state.charges=merged.charges;state.pops=merged.pops;state.tombstones=merged.tombstones;state.budget=merged.budget;
+  state.recurring=merged.recurring;state.charges=merged.charges;state.pops=merged.pops;state.debts=merged.debts;state.tombstones=merged.tombstones;state.budget=merged.budget;
 }
 
 /* Empreinte stable d'un jeu de données : sert à savoir si la fusion a changé
@@ -3843,6 +3969,7 @@ function signature(payload){
     collSig(payload.recurring, tb.recurring),
     collSig(payload.charges, tb.charges),
     collSig(payload.pops, tb.pops),
+    collSig(payload.debts, tb.debts),
     bts, btar
   ].join('||');
 }
@@ -4228,7 +4355,7 @@ function snoozeBackupReminder(){
    Chaque élément effacé reçoit une marque de suppression datée de maintenant :
    à la synchro, elle l'emporte sur toute copie plus ancienne, si bien qu'un
    appareil resté éteint ne peut pas faire revenir les anciennes données. */
-var RESET_KINDS = ['accounts','transactions','recurring','charges'];
+var RESET_KINDS = ['accounts','transactions','recurring','charges','debts'];
 var RESET_WORD = 'EFFACER';
 var resetFlow = null;   /* {step:'intro'|'busy'|'confirm', error, file, repoPath} */
 
@@ -4399,6 +4526,7 @@ function importDataFromFile(file){
         recurring: Array.isArray(data.recurring) ? data.recurring : [],
         charges: Array.isArray(data.charges) ? data.charges : [],
         pops: Array.isArray(data.pops) ? data.pops : [],
+        debts: Array.isArray(data.debts) ? data.debts : [],
         budget: (data.budget && typeof data.budget==='object') ? data.budget : {targets:{}},
         tombstones: (data.tombstones && typeof data.tombstones==='object') ? data.tombstones : null
       };
@@ -4424,7 +4552,7 @@ function applyPendingImport(){
      qui existait ici sans figurer dans le fichier — sans quoi la synchro
      rapatrierait depuis GitHub les lignes que l'import voulait justement
      remplacer. */
-  ['accounts','transactions','recurring','charges','pops'].forEach(function(kind){
+  ['accounts','transactions','recurring','charges','pops','debts'].forEach(function(kind){
     var importedIds = {};
     pendingImport[kind].forEach(function(r){ r.updatedAt = t; if(r.id) importedIds[r.id] = 1; });
     var graveyard = tombs(kind);
@@ -4442,6 +4570,7 @@ function applyPendingImport(){
   state.recurring = pendingImport.recurring;
   state.charges = pendingImport.charges;
   state.pops = pendingImport.pops;
+  state.debts = pendingImport.debts || [];
   var previousCategories=Object.keys(state.budget.targets||{}).concat(Object.keys(state.budget.ts||{}));
   state.budget = pendingImport.budget;
   if(!state.budget.ts) state.budget.ts = {};
@@ -4619,6 +4748,14 @@ function handleAction(btn, act){
     var amt = document.getElementById('tf-amount'); if(amt){ amt.focus(); if(amt.scrollIntoView) amt.scrollIntoView({block:'center'}); }
   }
   else if(act==='salary-later'){ state.payDismissed = btn.getAttribute('data-date')||''; saveUiPrefs(); renderPageShell(); }
+  else if(act==='owed-add'){ if(state.page!=='owed') navigateTo('owed'); state.owedForm = 'debt'; renderOwedPage(); }
+  else if(act==='owed-repay'){ state.owedForm = 'repay'; renderOwedPage(); }
+  else if(act==='owed-cancel'){ state.owedForm = null; renderOwedPage(); }
+  else if(act==='owed-del'){
+    var oid = btn.getAttribute('data-id'), okey = 'owed:'+oid;
+    if(armed.has(okey)){ armed.delete(okey); if(deleteOwed(oid)) showToast('Ligne supprimée.'); renderOwedPage(); }
+    else { armed.add(okey); renderOwedPage(); setTimeout(function(){ if(armed.has(okey)){ armed.delete(okey); if(state.page==='owed') renderOwedPage(); } }, 4000); }
+  }
   else if(act==='sub-accept'){ if(acceptSubscription(btn.getAttribute('data-key'))) renderPageShell(); }
   else if(act==='sub-ignore'){ ignoreSubscription(btn.getAttribute('data-key')); renderPageShell(); showToast('Suggestion ignorée sur cet appareil.'); }
   else if(act==='quick-classify'){
@@ -4753,6 +4890,14 @@ document.addEventListener('submit', function(e){
   if(form.id==='pop-form'){
     e.preventDefault();
     submitPopForm(form);
+    return;
+  }
+  if(form.id==='owed-form'){
+    e.preventDefault();
+    var fo = new FormData(form), otype = form.getAttribute('data-type');
+    var ok = addOwed(otype, parseFloat(fo.get('amount')), fo.get('label'), String(fo.get('date')||''), otype==='repay' && fo.get('record')==='on' ? fo.get('accountId') : null);
+    if(ok){ state.owedForm = null; renderOwedPage(); showToast(owedSummaryText()+'.'); }
+    else showToast('Montant ou date incorrects.', true);
     return;
   }
   if(form.id==='sync-form'){
