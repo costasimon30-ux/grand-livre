@@ -516,3 +516,16 @@ test('a Pop gets its photo afterwards: pasted image address, and the official se
  assert.equal(c.setPopPhotoUrl('p1',' https://example.com/espeon.png '),true);assert.equal(c.state.pops[0].photoUrl,'https://example.com/espeon.png');assert.deepEqual(adopted,[['p1','https://example.com/espeon.png']]);
  assert.equal(c.funkoSearchUrl('Espeon Pastel Pokemon'),'https://funko.com/search?q=Espeon%20Pastel%20Pokemon');
 });
+test('FunkoDex records become catalogue rows and only add what the built-in catalogue lacks',()=>{
+ const c=setup();
+ const rows=plain(c.funkodexRows([
+  {title:'Espeon (Soft Color)',funkoNumber:'884',releaseDate:'2026-04-02',category:'Pop! Games',imageUrl:'https://funko.com/x/espeon.png',upc:'889698919631'},
+  {title:'Espeon (Soft Color)',funkoNumber:'884'},
+  {title:'Pikachu &amp; Friends',funkoNumber:'#12',pcSeries:'Pokemon',isChase:true,exclusiveRetailer:'Target',imageUrl:'not a url'},
+  {title:'Pop Protector Case'},{title:''},null,{title:'Sans numéro',funkoNumber:'abc',releaseDate:'1999'}]));
+ assert.deepEqual(rows,[['Espeon (Soft Color)','Games','https://funko.com/x/espeon.png','884','2026','','889698919631'],['Pikachu & Friends','Pokemon','','12','','Chase · Exclusivité Target'],['Sans numéro']]);
+ const base=c.catalogIndex({imageBase:'https://x/',items:[['Espeon','Pokemon','e.png','884','2022']]});
+ const merged=c.mergeCatalogIndex(base,c.catalogIndex({imageBase:'',items:rows.concat([['Espeon','Pokemon','','884']])},'FunkoDex'));
+ assert.deepEqual(merged.map(i=>i.name+'/'+i.source),['Espeon/Catalogue','Espeon (Soft Color)/FunkoDex','Pikachu & Friends/FunkoDex','Sans numéro/FunkoDex']);
+ assert.equal(c.searchCatalog(merged,'884 soft',5)[0].name,'Espeon (Soft Color)');
+});
