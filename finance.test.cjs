@@ -353,3 +353,22 @@ test('the Christmas theme follows the season in automatic mode, or the setting',
  c.todayStr=()=> '2026-12-24';assert.equal(c.festiveActive(),true);c.state.festive='off';assert.equal(c.festiveActive(),false);
  c.todayStr=()=> '2026-06-01';c.state.festive='on';assert.equal(c.festiveActive(),true);c.state.festive='auto';assert.equal(c.festiveActive(),false);
 });
+test('French public holidays, including the ones that move with Easter',()=>{
+ const c=setup();
+ assert.equal(c.easterSunday(2026),'2026-04-05');assert.equal(c.easterSunday(2027),'2027-03-28');assert.equal(c.easterSunday(2025),'2025-04-20');
+ for(const [d,want] of [['2026-12-25','Noël'],['2027-01-01','Jour de l’an'],['2026-04-06','Lundi de Pâques'],['2026-05-14','Ascension'],['2026-05-25','Lundi de Pentecôte'],['2026-07-14','Fête nationale'],['2026-11-11','Armistice'],['2026-12-07',null],['2026-04-05',null]]) assert.equal(c.frenchHoliday(d),want,d);
+});
+test('daily limit: what is left today, closed on Sundays and holidays, capped by the card balance',()=>{
+ const c=setup();const px={...account('px',156.68),name:'Pluxee',dailyLimit:25,limitOffDays:true};c.state.accounts.push(px);
+ assert.equal(c.dailyLimitInfo(c.state.accounts[0]),null,'no limit, no card');
+ c.state.transactions=[tx({id:'1',accountId:'px',amount:7.38,date:'2026-12-07'}),tx({id:'2',accountId:'px',amount:5.02,date:'2026-12-07'}),tx({id:'3',accountId:'px',amount:25,date:'2026-12-05'}),tx({id:'4',accountId:'px',type:'income',amount:100,date:'2026-12-07'}),tx({id:'5',accountId:'a',amount:30,date:'2026-12-07'})];
+ let x=c.dailyLimitInfo(px,'2026-12-07');assert.equal(x.off,null);assert.equal(x.spent,12.4);assert.equal(x.left,12.6);assert.equal(x.over,0);
+ x=c.dailyLimitInfo(px,'2026-12-06');assert.equal(x.off,'dimanche');assert.equal(x.left,0);assert.equal(x.next,'2026-12-07');
+ x=c.dailyLimitInfo(px,'2026-12-25');assert.equal(x.off,'Noël');assert.equal(x.next,'2026-12-26');
+ assert.equal(c.nextUsableDay(px,'2027-03-28'),'2027-03-30','Easter Sunday then Easter Monday');
+ c.state.transactions.push(tx({id:'6',accountId:'px',amount:20,date:'2026-12-07'}));x=c.dailyLimitInfo(px,'2026-12-07');assert.equal(x.left,0);assert.equal(x.over,7.4);
+ const low={...account('low',10),dailyLimit:25};c.state.accounts.push(low);x=c.dailyLimitInfo(low,'2026-12-07');assert.equal(x.left,10);assert.equal(x.byBalance,true);
+ assert.equal(c.cardOffReason({...px,limitOffDays:false},'2026-12-06'),null,'Sunday allowed when the box is unticked');
+ const data=plain(c.dataPayload());assert.doesNotThrow(()=>c.validatePayload(data,true));
+ assert.throws(()=>c.validatePayload({...data,accounts:[{...px,dailyLimit:-5}]},true));assert.throws(()=>c.validatePayload({...data,accounts:[{...px,limitOffDays:'oui'}]},true));
+});

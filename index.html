@@ -268,6 +268,22 @@
   .unsorted-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;padding:16px 20px;margin-bottom:16px;border-left:2px solid var(--caramel);}
   .unsorted-banner strong{display:block;}
   .content[data-page="dashboard"]>.unsorted-banner{grid-column:1/-1;margin-bottom:0;}
+  /* plafond par jour d'une carte restaurant */
+  .limit-card{grid-column:1/-1;padding:20px 24px;margin-bottom:16px;border-left:3px solid var(--acc,var(--forest));
+    background-image:linear-gradient(120deg,color-mix(in srgb,var(--acc,var(--forest)) 18%,transparent),transparent 70%);}
+  .content[data-page="dashboard"]>.limit-card{margin-bottom:0;}
+  .limit-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:8px 0 12px;}
+  .limit-big{font-size:28px;font-weight:800;line-height:1.1;color:var(--forest);}
+  .limit-card.is-off .limit-big{font-size:20px;color:var(--ink);}
+  .limit-sub{color:var(--ink-soft);}
+  .limit-track{height:8px;border-radius:8px;margin:0 0 10px;}
+  .limit-track .bar-fill{background:var(--forest);border-radius:8px;}
+  .limit-card.is-over .limit-track .bar-fill{background:var(--clay);}
+  .limit-card.is-over .limit-big{color:var(--clay);}
+  .limit-note{margin:0;color:var(--ink-soft);font-size:12px;}
+  .limit-warn{margin:10px 0 0;color:var(--clay);font-weight:700;font-size:12px;}
+  .acc-limit{margin:4px 0 2px;font-size:12px;color:var(--forest);}
+  .acc-limit.neg{color:var(--clay);}
   .inbox-lines{margin:0 0 16px;padding-left:18px;color:var(--ink-soft);font-size:13px;}
   .inbox-lines li{margin:5px 0;overflow-wrap:anywhere;}
   .inbox-lines .warn{color:var(--caramel);}
@@ -469,7 +485,7 @@
   :root[data-festive][data-theme="light"] .stat-tile.expense{background-image:linear-gradient(120deg,rgba(189,54,52,.14),transparent 70%);}
   :root[data-festive] .card{border-color:var(--edge);}
   :root[data-festive] .nav-btn.active{background:linear-gradient(90deg,rgba(189,54,52,.30),transparent);border-left-color:#BD3634;}
-  :root[data-festive] .bar-fill{background:linear-gradient(90deg,#7E121D,#BD3634 55%,#CEAC5C)!important;}
+  :root[data-festive] .bar-row .bar-fill{background:linear-gradient(90deg,#7E121D,#BD3634 55%,#CEAC5C)!important;}
   :root[data-festive] .nav-menu{border-color:rgba(206,172,92,.35);}
 </style>
 </head>
@@ -761,6 +777,7 @@ function validatePayload(input, checkReferences){
   data.accounts.forEach(function(a){
     if(a.applePay!==undefined && typeof a.applePay!=='boolean') fail('compte Apple Pay incorrect.');
     if(a.applePayCard!==undefined && !text(a.applePayCard)) fail('carte Apple Pay incorrecte.');
+    if((a.dailyLimit!==undefined && !money(a.dailyLimit,true)) || (a.limitOffDays!==undefined && typeof a.limitOffDays!=='boolean')) fail('plafond par jour incorrect.');
     if(!text(a.name)||!a.name.trim()||!text(a.type)||!money(a.initialBalance,false)) fail('compte ou solde incorrect.');
     if(a.color===undefined) a.color=PALETTE[0];
     if(typeof a.color!=='string'||!/^#[0-9a-f]{6}$/i.test(a.color)) fail('couleur de compte incorrecte.');
@@ -973,6 +990,90 @@ function accountForCard(card){
     if(!best || label.length > merchantKey(best.applePayCard).length) best = a;
   });
   return best;
+}
+/* ---------- plafond par jour (carte restaurant) ----------
+   Un compte peut avoir un plafond de dépenses par jour (Pluxee : 25 €) et être
+   inutilisable le dimanche et les jours fériés. L'app ne bloque rien : elle
+   indique ce qu'il reste à dépenser aujourd'hui. */
+function easterSunday(year){
+  var a=year%19, b=Math.floor(year/100), c=year%100, d=Math.floor(b/4), e=b%4,
+      f=Math.floor((b+8)/25), g=Math.floor((b-f+1)/3), h=(19*a+b-d-g+15)%30,
+      i=Math.floor(c/4), k=c%4, l=(32+2*e+2*i-h-k)%7, m=Math.floor((a+11*h+22*l)/451),
+      month=Math.floor((h+l-7*m+114)/31), day=((h+l-7*m+114)%31)+1;
+  return year+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
+/* Jours fériés nationaux en France : nom du jour férié, ou null. */
+function frenchHoliday(iso){
+  var y = Number(String(iso).slice(0,4)), md = String(iso).slice(5,10);
+  var fixed = {'01-01':'Jour de l’an','05-01':'Fête du Travail','05-08':'Victoire 1945','07-14':'Fête nationale',
+    '08-15':'Assomption','11-01':'Toussaint','11-11':'Armistice','12-25':'Noël'};
+  if(fixed[md]) return fixed[md];
+  var easter = easterSunday(y);
+  if(iso===addDays(easter,1)) return 'Lundi de Pâques';
+  if(iso===addDays(easter,39)) return 'Ascension';
+  if(iso===addDays(easter,50)) return 'Lundi de Pentecôte';
+  return null;
+}
+function weekdayOf(iso){ return new Date(iso+'T00:00:00').getDay(); }
+/* Pourquoi la carte ne marche pas ce jour-là (« dimanche », « Noël »), ou null. */
+function cardOffReason(account, iso){
+  if(!account || !account.limitOffDays) return null;
+  var holiday = frenchHoliday(iso);
+  if(holiday) return holiday;
+  return weekdayOf(iso)===0 ? 'dimanche' : null;
+}
+function nextUsableDay(account, iso){
+  var d = iso;
+  for(var n=0;n<14;n++){ d = addDays(d,1); if(!cardOffReason(account,d)) return d; }
+  return d;
+}
+function spentOn(account, iso){
+  return state.transactions.reduce(function(sum,t){
+    return t.accountId===account.id && t.type==='expense' && t.date===iso ? sum+t.amount : sum;
+  },0);
+}
+function dailyLimitInfo(account, iso){
+  if(!account || !(account.dailyLimit>0)) return null;
+  iso = iso || todayStr();
+  var limit = account.dailyLimit, spent = Math.round(spentOn(account, iso)*100)/100;
+  var off = cardOffReason(account, iso);
+  var allowed = off ? 0 : limit;
+  var balance = accountBalance(account);
+  var left = Math.max(0, Math.round((allowed-spent)*100)/100);
+  var byBalance = !off && balance < left;
+  if(byBalance) left = Math.max(0, Math.round(balance*100)/100);
+  return {limit:limit, spent:spent, off:off, left:left, over:Math.max(0, Math.round((spent-allowed)*100)/100),
+    byBalance:byBalance, balance:balance, next:off ? nextUsableDay(account, iso) : null, today:iso};
+}
+function fmtDayLabel(iso, from){
+  var label = new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00'));
+  return iso===addDays(from,1) ? 'demain, '+label : label;
+}
+function limitAccounts(){ return state.accounts.filter(function(a){ return a.dailyLimit>0; }); }
+function dailyLimitCardHTML(account){
+  var x = dailyLimitInfo(account);
+  if(!x) return '';
+  var pct = x.off ? 100 : Math.min(100, Math.round(x.spent/x.limit*100));
+  var body;
+  if(x.off){
+    body = '<div class="limit-main"><span class="limit-big">Inutilisable aujourd’hui</span><span class="limit-sub">'+escapeHtml(x.off==='dimanche' ? 'C’est dimanche.' : 'Jour férié : '+x.off+'.')+'</span></div>'+
+      '<p class="limit-note">Utilisable de nouveau '+escapeHtml(fmtDayLabel(x.next, x.today))+', jusqu’à '+fmtMoney(x.limit)+'.</p>';
+  } else {
+    body = '<div class="limit-main"><span class="limit-big mono">'+fmtMoney(x.left)+'</span><span class="limit-sub">restant aujourd’hui sur '+fmtMoney(x.limit)+'</span></div>'+
+      '<div class="bar-track limit-track"><div class="bar-fill" style="width:'+pct+'%"></div></div>'+
+      '<p class="limit-note">Dépensé aujourd’hui : <span class="mono">'+fmtMoney(x.spent)+'</span> · Solde de la carte : <span class="mono">'+fmtMoney(x.balance)+'</span>'+
+        (x.byBalance ? '<br>Le solde de la carte est plus bas que le plafond restant.' : '')+'</p>';
+  }
+  if(x.over>0) body += '<p class="limit-warn">'+(x.off ? 'Une dépense de '+fmtMoney(x.spent)+' est notée aujourd’hui alors que la carte ne marche pas : vérifie-la.' : 'Plafond dépassé de '+fmtMoney(x.over)+' : vérifie les dépenses du jour.')+'</p>';
+  return '<div class="card limit-card'+(x.off?' is-off':'')+(x.over>0?' is-over':'')+'" style="--acc:'+account.color+'">'+
+    '<div class="hero-label">'+escapeHtml(account.name)+' aujourd’hui</div>'+body+'</div>';
+}
+/* Une ligne courte pour la carte du compte, dans l'onglet Comptes. */
+function dailyLimitLine(account){
+  var x = dailyLimitInfo(account);
+  if(!x) return '';
+  if(x.off) return '<div class="acc-limit">Inutilisable aujourd’hui ('+escapeHtml(x.off)+')</div>';
+  return '<div class="acc-limit'+(x.over>0?' neg':'')+'">Reste aujourd’hui : <span class="mono">'+fmtMoney(x.left)+'</span> sur '+fmtMoney(x.limit)+'</div>';
 }
 /* Le compte qui reçoit un paiement : celui de sa carte, sinon le compte par défaut. */
 function accountForPayment(card){ return accountForCard(card) || applePayAccount(); }
@@ -1654,6 +1755,7 @@ function renderDashboard(){
       '</div>'+
     '</div>';
 
+  html += limitAccounts().map(dailyLimitCardHTML).join('');
   html += '<div class="stat-row">'+
     '<div class="card stat-tile income"><div class="hero-label">Revenus ce mois-ci</div><div class="stat-value mono">+'+fmtMoney(income)+'</div></div>'+
     '<div class="card stat-tile expense"><div class="hero-label">Dépenses ce mois-ci</div><div class="stat-value mono">-'+fmtMoney(expense)+'</div></div>'+
@@ -1932,6 +2034,10 @@ function renderAccountForm(){
       '<div class="field"><label for="af-card">Carte Apple Pay de ce compte (facultatif)</label>'+
         '<input id="af-card" type="text" name="applePayCard" maxlength="40" autocomplete="off" value="'+escapeHtml(editing&&editing.applePayCard||'')+'" placeholder="Ex. Pluxee">'+
         '<span class="faint small">Le nom de la carte tel qu’il apparaît dans Wallet. Les paiements faits avec elle arrivent sur ce compte.</span></div>'+
+      '<div class="field"><label for="af-limit">Plafond de dépenses par jour (€, facultatif)</label>'+
+        '<input id="af-limit" type="number" step="0.01" min="0" name="dailyLimit" inputmode="decimal" value="'+escapeHtml(editing&&editing.dailyLimit||'')+'" placeholder="Ex. 25">'+
+        '<span class="faint small">Pour une carte restaurant : la vue d’ensemble affiche ce qu’il reste à dépenser aujourd’hui.</span></div>'+
+      '<label class="check-row"><input type="checkbox" name="limitOffDays"'+(editing&&editing.limitOffDays?' checked':'')+'> Carte inutilisable le dimanche et les jours fériés</label>'+
       '<div class="form-actions">'+
         '<button type="submit" class="btn btn-primary">'+(editing?'Enregistrer':'Ajouter le compte')+'</button>'+
         '<button type="button" class="btn btn-ghost" data-act="toggle-account-form">Annuler</button>'+
@@ -1953,6 +2059,7 @@ function renderAccountsGrid(){
       '<div class="acc-type">'+escapeHtml(a.type)+(a.applePay && applePayAccount()===a ? ' · <span class="pay-badge">Apple Pay par défaut</span>' : '')+(a.applePayCard ? ' · <span class="pay-badge">Carte '+escapeHtml(a.applePayCard)+'</span>' : '')+'</div>'+
       '<div class="acc-name">'+escapeHtml(a.name)+'</div>'+
       '<div class="acc-balance mono">'+fmtMoney(accountBalance(a))+'</div>'+
+      dailyLimitLine(a)+
       '<div class="acc-meta">'+count+' opération'+(count!==1?'s':'')+'</div>'+
     '</div>';
   }).join('');
@@ -4053,10 +4160,14 @@ document.addEventListener('submit', function(e){
     var wantsApplePay = fd.get('applePay')==='on';
     var cardLabel = String(fd.get('applePayCard')||'').replace(/\s+/g,' ').trim().slice(0,40);
     if(cardLabel) data.applePayCard = cardLabel;
+    var limit = Math.round(Math.abs(parseFloat(fd.get('dailyLimit'))||0)*100)/100;
+    if(limit>0){ data.dailyLimit = limit; if(fd.get('limitOffDays')==='on') data.limitOffDays = true; }
     if(editId){
       var current = state.accounts.find(function(a){ return a.id===editId; });
       if(current && (!!current.applePay!==wantsApplePay || wantsApplePay)) setApplePayAccount(editId, wantsApplePay);
       if(current && !cardLabel) delete current.applePayCard;
+      if(current && !data.dailyLimit) delete current.dailyLimit;
+      if(current && !data.limitOffDays) delete current.limitOffDays;
       updateAccount(editId, data);
     } else {
       createAccount(data);
