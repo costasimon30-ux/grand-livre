@@ -489,3 +489,13 @@ test('debts sync between devices and a deletion is not undone',()=>{
  assert.notEqual(b.signature(plain(b.dataPayload())),b.signature({...plain(b.dataPayload()),debts:[]}),'debts count in the signature');
  b.deleteOwed('d1');a.mergeRemoteIntoState(plain(b.dataPayload()));assert.equal(a.owedBalance(),0);assert.equal(a.state.debts.length,0);
 });
+test('one-tap Pop add from a suggestion: add, already there, wanted then bought',()=>{
+ const c=setup();let n=0;c.genId=()=> 'p'+(++n);let opened=null;c.openPopForm=(id,pre)=>{opened=pre;};c.adoptRemotePhoto=()=>{};
+ const spidey={number:'1362',name:'Spider-Man',series:'Marvel',image:'https://example.com/a.png',source:'Catalogue'};
+ assert.equal(c.quickAddPop(spidey,'owned'),'added');assert.deepEqual(plain(c.state.pops.map(p=>[p.number,p.name,p.series,p.status,p.photoUrl])),[['1362','Spider-Man','Marvel','owned','https://example.com/a.png']]);
+ assert.equal(c.quickAddPop(spidey,'owned'),'same');assert.equal(c.state.pops.length,1);
+ const other={number:'1362',name:'Groot',series:'Les Gardiens',source:'Catalogue'};assert.equal(c.suggestionPop(other),null,'same number, other licence');
+ assert.equal(c.quickAddPop(other,'wanted'),'added');assert.equal(c.state.pops[1].status,'wanted');assert.equal(c.state.pops[1].photoUrl,undefined);
+ assert.equal(c.quickAddPop(other,'owned'),'moved');assert.equal(c.state.pops[1].status,'owned');assert.equal(c.state.pops.length,2);
+ assert.equal(c.quickAddPop({name:'Annonce sans numéro',image:'',source:'eBay'},'wanted'),'form');assert.equal(opened.status,'wanted');assert.equal(c.state.pops.length,2);
+});

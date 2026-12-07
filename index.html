@@ -195,6 +195,23 @@
   .pop-suggest-add{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font:10px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--forest);}
   .pop-suggest-add svg{width:12px;height:12px;}
   .pop-suggest-note{margin:10px 0 0;}
+  .pop-suggest{cursor:default;}
+  .pop-suggest-main{display:flex;flex-direction:column;min-width:0;padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;}
+  .pop-suggest-actions{display:flex;flex-direction:column;gap:6px;padding:0 10px 12px;margin-top:auto;}
+  .pop-suggest-actions .btn{width:100%;justify-content:center;padding-inline:6px;}
+  .pop-suggest-state{font-size:11px;font-weight:700;text-align:center;padding:6px 0;color:var(--forest);}
+  .pop-suggest-state.wanted{color:var(--caramel);}
+  .pop-suggest.is-mine{border-color:color-mix(in srgb,var(--forest) 45%,transparent);}
+  .pf-catalog{display:flex;flex-direction:column;gap:6px;margin:-4px 0 12px;}
+  .pf-catalog:empty{display:none;}
+  .pf-catalog-title{margin:0;font-size:11px;font-weight:700;color:var(--ink-soft);}
+  .pf-catalog-row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;padding:6px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-sunken);color:var(--ink);text-align:left;font:inherit;}
+  .pf-catalog-img{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:8px;overflow:hidden;background:var(--bg-raised);color:var(--ink-faint);}
+  .pf-catalog-img{position:relative;}
+  .pf-catalog-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--bg-raised);}
+  .pf-catalog-img svg{width:18px;height:18px;}
+  .pf-catalog-txt{display:flex;flex-direction:column;min-width:0;}
+  .pf-catalog-txt strong{font-size:13px;overflow-wrap:anywhere;}
   .pop-form-photo{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;}
   .pop-form-photo .pop-photo{width:120px;border:1px solid var(--line);}
   .pop-form-photo-actions{display:flex;flex-direction:column;align-items:flex-start;gap:8px;}
@@ -3394,7 +3411,7 @@ function renderPopForm(){
   if(!state.showPopForm){ slot.innerHTML = ''; return; }
   var editing = state.editPopId ? state.pops.find(function(p){return p.id===state.editPopId;}) : null;
   var pre = state.popPrefill || {};
-  var v = editing || {number:pre.number||'', name:pre.name||'', series:pre.series||'', note:pre.note||'', status:'owned', photoUrl:pre.photoUrl||''};
+  var v = editing || {number:pre.number||'', name:pre.name||'', series:pre.series||'', note:pre.note||'', status:pre.status==='wanted'?'wanted':'owned', photoUrl:pre.photoUrl||''};
   var seriesList = uniq(state.pops.map(function(p){return p.series;}).filter(Boolean)).sort();
   slot.innerHTML =
     '<form class="card form-card" id="pop-form" data-edit-id="'+(editing?editing.id:'')+'">'+
@@ -3407,6 +3424,7 @@ function renderPopForm(){
         '<div class="field"><label for="pf-number">Numéro</label><input id="pf-number" type="text" name="number" required maxlength="20" inputmode="numeric" autocomplete="off" value="'+escapeHtml(v.number)+'" placeholder="Ex. 1234"></div>'+
         '<div class="field"><label for="pf-name">Nom</label><input id="pf-name" type="text" name="name" required maxlength="80" autocomplete="off" value="'+escapeHtml(v.name)+'" placeholder="Ex. Darth Vader"></div>'+
       '</div>'+
+      (editing ? '' : '<div id="pf-catalog" class="pf-catalog" aria-live="polite"></div>')+
       '<p class="small pop-dupe" id="pf-dupe" hidden></p>'+
       '<div class="field-grid">'+
         '<div class="field"><label for="pf-series">Licence (optionnel)</label><input id="pf-series" type="text" name="series" maxlength="60" list="dl-pop-series" autocomplete="off" value="'+escapeHtml(v.series||'')+'" placeholder="Ex. Star Wars"></div>'+
@@ -3445,6 +3463,31 @@ function renderPopPreview(){
   hydratePhotos(box);
   var remove = document.getElementById('pf-photo-remove');
   if(remove) remove.hidden = !(popDraft.blob || photoId);
+}
+/* Dans le formulaire « Nouvelle Pop » : dès qu'on tape un numéro ou un nom,
+   le catalogue propose les Pop correspondantes ; un toucher remplit tout
+   (numéro, nom, licence, photo). */
+var formCatalogSeq = 0;
+function formCatalogSearch(){
+  var box = document.getElementById('pf-catalog');
+  if(!box) return;
+  var num = (document.getElementById('pf-number').value||'').trim().replace(/^#/,'');
+  var name = (document.getElementById('pf-name').value||'').trim();
+  var q = (num+' '+name).trim(), seq = ++formCatalogSeq;
+  if(!q || (q.length<2 && !/^\d$/.test(q))){ state.formCatalog = []; box.innerHTML = ''; return; }
+  loadCatalog().then(function(index){
+    if(seq!==formCatalogSeq) return;
+    var list = searchCatalog(index, q, 6).slice(0,6);
+    state.formCatalog = list;
+    box.innerHTML = list.length ? '<p class="pf-catalog-title">Dans le catalogue · touche pour tout remplir</p>'+list.map(function(r,i){
+      var mine = suggestionPop(r);
+      return '<button type="button" class="pf-catalog-row" data-act="pf-catalog-pick" data-idx="'+i+'">'+
+        '<span class="pf-catalog-img">'+icon('image')+(r.image ? '<img src="'+escapeHtml(r.image)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '')+'</span>'+
+        '<span class="pf-catalog-txt"><strong>'+(r.number ? '#'+escapeHtml(r.number)+' ' : '')+escapeHtml(r.name)+'</strong>'+
+        '<span class="faint small">'+escapeHtml([r.series, r.year].filter(Boolean).join(' · '))+(mine ? ' · déjà dans ta liste' : '')+'</span></span>'+
+      '</button>';
+    }).join('') : '';
+  }, function(){ if(seq===formCatalogSeq) box.innerHTML = ''; });
 }
 function updatePopFormHints(){
   var num = document.getElementById('pf-number'), name = document.getElementById('pf-name');
@@ -3622,12 +3665,34 @@ function searchPopSuggestions(raw){
 }
 /* Plusieurs Pop partagent un numéro (une par licence) : il faut le même numéro
    et, en plus, le même nom ou la même licence pour dire « déjà dans la liste ». */
-function suggestionOwned(r){
+function suggestionPop(r){
   var n = normalizeSearch(r.name), s = normalizeSearch(r.series);
-  if(r.number) return samePopNumber(r.number, null).some(function(p){
+  if(r.number) return samePopNumber(r.number, null).find(function(p){
     return normalizeSearch(p.name)===n || (!!s && normalizeSearch(p.series)===s) || (!s && !p.series);
-  });
-  return state.pops.some(function(p){ return normalizeSearch(p.name)===n; });
+  }) || null;
+  return state.pops.find(function(p){ return normalizeSearch(p.name)===n; }) || null;
+}
+function suggestionOwned(r){ return !!suggestionPop(r); }
+/* Ajout en un toucher depuis une suggestion : « Je l'ai » ou « Je la cherche ».
+   Une Pop déjà dans la liste change seulement de statut (une recherchée qu'on
+   vient d'acheter passe dans la collection). Sans numéro (annonce eBay), on
+   ouvre le formulaire pour le compléter. Renvoie ce qui s'est passé. */
+function quickAddPop(r, status){
+  if(!r || (status!=='owned' && status!=='wanted')) return 'invalid';
+  var existing = suggestionPop(r);
+  if(existing){
+    if(existing.status===status){ showToast(existing.status==='owned' ? 'Déjà dans ta collection.' : 'Déjà dans tes recherchées.'); return 'same'; }
+    existing.status = status; stamp(existing);
+    if(persist()) showToast(status==='owned' ? '#'+existing.number+' '+existing.name+' passe dans ta collection 🎉' : '#'+existing.number+' '+existing.name+' repasse dans les recherchées.');
+    return 'moved';
+  }
+  if(!r.number){ openPopForm(null, {name:r.name, series:r.series||'', note:r.note||'', photoUrl:r.image||'', status:status}); return 'form'; }
+  var data = {number:String(r.number).slice(0,20), name:String(r.name).slice(0,80), series:String(r.series||'').slice(0,60),
+    note:String(r.note||'').slice(0,120), status:status, photoUrl:validPhotoUrl(r.image) ? r.image : ''};
+  if(!validPop(data)) return 'invalid';
+  createPop(data);
+  if(data.photoUrl) adoptRemotePhoto(data.id, data.photoUrl);
+  return 'added';
 }
 function renderPopSuggest(){
   var wrap = document.getElementById('pop-suggest');
@@ -3647,8 +3712,14 @@ function renderPopSuggest(){
     html += '<p class="pop-section-title">Suggestions'+(suggest.results.length ? ' · '+suggest.results.length : '')+'</p>';
     if(suggest.results.length){
       html += '<div class="pop-suggest-grid">'+suggest.results.map(function(r, i){
-        var owned = suggestionOwned(r);
-        return '<button type="button" class="card pop-suggest" data-act="pop-suggest-pick" data-idx="'+i+'" aria-label="Ajouter '+escapeHtml(r.name)+'">'+
+        var mine = suggestionPop(r);
+        var actions = mine
+          ? '<span class="pop-suggest-state '+mine.status+'">'+(mine.status==='owned' ? '✓ Dans ta collection' : '♡ Dans tes recherchées')+'</span>'+
+            (mine.status==='wanted' ? '<button type="button" class="btn btn-primary btn-sm" data-act="pop-quick" data-status="owned" data-idx="'+i+'">Je l’ai eue</button>' : '')
+          : '<button type="button" class="btn btn-primary btn-sm" data-act="pop-quick" data-status="owned" data-idx="'+i+'">✓ Je l’ai</button>'+
+            '<button type="button" class="btn btn-ghost btn-sm" data-act="pop-quick" data-status="wanted" data-idx="'+i+'">♡ Je la cherche</button>';
+        return '<div class="card pop-suggest'+(mine?' is-mine':'')+'">'+
+          '<button type="button" class="pop-suggest-main" data-act="pop-suggest-pick" data-idx="'+i+'" aria-label="Vérifier puis ajouter '+escapeHtml(r.name)+'">'+
           '<span class="pop-photo'+(r.image?' has-img':'')+'">'+
             (r.image ? '<img src="'+escapeHtml(r.image)+'" alt="" loading="lazy" referrerpolicy="no-referrer">' : '')+
             '<span class="pop-photo-ph">'+icon('image')+'</span></span>'+
@@ -3657,10 +3728,11 @@ function renderPopSuggest(){
             '<span class="pop-name">'+escapeHtml(r.name)+'</span>'+
             (r.series || r.year ? '<span class="faint small">'+escapeHtml([r.series, r.year].filter(Boolean).join(' · '))+'</span>' : '')+
             (r.note ? '<span class="faint small">'+escapeHtml(r.note)+'</span>' : '')+
-            '<span class="pop-source">'+escapeHtml(r.source)+(owned ? ' · déjà dans la liste' : '')+'</span>'+
-            '<span class="pop-suggest-add">'+icon('plus')+' Ajouter</span>'+
+            '<span class="pop-source">'+escapeHtml(r.source)+'</span>'+
           '</span>'+
-        '</button>';
+          '</button>'+
+          '<div class="pop-suggest-actions">'+actions+'</div>'+
+        '</div>';
       }).join('')+'</div>';
     } else if(!busy){
       html += '<p class="faint small pop-suggest-note">Aucune suggestion pour « '+escapeHtml(q)+' ».</p>';
@@ -4706,9 +4778,29 @@ function handleAction(btn, act){
   else if(act==='toggle-pop-form'){ if(state.showPopForm){ closePopForm(); } else { openPopForm(null, null); } }
   else if(act==='edit-pop'){ openPopForm(btn.getAttribute('data-id'), null); }
   else if(act==='pop-add-from-search'){ openPopForm(null, prefillFromSearch(state.popFilters.search)); }
+  else if(act==='pop-quick'){
+    var qr = suggest.results[Number(btn.getAttribute('data-idx'))];
+    var done = quickAddPop(qr, btn.getAttribute('data-status'));
+    if(done==='added' || done==='moved'){
+      renderPopList(); renderPopSummary(); renderPopSuggest();
+      /* la recherche reste affichée, texte sélectionné : on tape directement le numéro suivant */
+      var ps = document.getElementById('pop-search'); if(ps){ try{ ps.focus({preventScroll:true}); }catch(err){ ps.focus(); } ps.select(); }
+    }
+  }
+  else if(act==='pf-catalog-pick'){
+    var cp = (state.formCatalog||[])[Number(btn.getAttribute('data-idx'))];
+    if(cp){
+      [['pf-number',cp.number],['pf-name',cp.name],['pf-series',cp.series],['pf-note',cp.note],['pf-photo-url',validPhotoUrl(cp.image)?cp.image:'']].forEach(function(f){
+        var el = document.getElementById(f[0]); if(el && (f[1] || f[0]!=='pf-note')) el.value = f[1]||'';
+      });
+      state.formCatalog = [];
+      document.getElementById('pf-catalog').innerHTML = '';
+      updatePopFormHints(); renderPopPreview();
+    }
+  }
   else if(act==='pop-suggest-pick'){
     var pick = suggest.results[Number(btn.getAttribute('data-idx'))];
-    if(pick) openPopForm(null, {number:pick.number, name:pick.name, series:pick.series, note:pick.note||'', photoUrl:pick.image});
+    if(pick) openPopForm(null, {number:pick.number, name:pick.name, series:pick.series, note:pick.note||'', photoUrl:pick.image, fromCatalog:true});
   }
   else if(act==='pop-relay-test'){ testPopRelay(); }
   else if(act==='pop-photo-remove'){ clearPopDraft(); popDraft.remove = true; renderPopPreview(); }
@@ -5019,7 +5111,7 @@ document.addEventListener('input', function(e){
   if(e.target.id==='reset-word') updateResetButton();
   if(e.target.id==='f-search'){ state.txFilters.search = e.target.value; renderTransactionsTable(); }
   if(e.target.id==='pop-search'){ state.popFilters.search = e.target.value; renderPopList(); searchPopSuggestions(e.target.value); }
-  if(e.target.id==='pf-number' || e.target.id==='pf-name' || e.target.id==='pf-photo-url'){ updatePopFormHints(); if(e.target.id==='pf-photo-url') renderPopPreview(); }
+  if(e.target.id==='pf-number' || e.target.id==='pf-name' || e.target.id==='pf-photo-url'){ updatePopFormHints(); if(e.target.id==='pf-photo-url') renderPopPreview(); else formCatalogSearch(); }
 });
 
 /* ---------- hors-ligne : indicateur ---------- */
