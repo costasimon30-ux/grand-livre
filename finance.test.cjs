@@ -392,3 +392,42 @@ test('token expiry reminder: two weeks ahead, on the day, and after expiry',()=>
  assert.match(c.tokenWarningText(c.tokenExpiryWarnings('2026-12-30')[0]),/a expiré le/);
  c.sync.tokenExpires='pas une date';assert.equal(c.tokenExpiryWarnings('2026-12-30').length,1,'invalid date ignored');
 });
+test('daily allowance: balance minus what is planned before payday, divided by the days left',()=>{
+ const c=setup();c.state.accounts[0].initialBalance=5000;c.setApplePayAccount('a',true);
+ let x=c.dailyAllowance('2026-09-22');assert.equal(x.payday,null);assert.equal(x.end,'2026-09-30');assert.equal(x.days,9);assert.equal(x.available,5000);assert.equal(x.perDay,555.55);
+ c.state.recurring=[rule({id:'pay',type:'income',amount:2000,category:'Salaire',day:28}),rule({id:'rent',amount:120,day:25}),rule({id:'other',accountId:'b',amount:999,day:26})];
+ c.state.transactions=[tx({id:'f',amount:30,date:'2026-09-24'}),tx({id:'fb',accountId:'b',amount:50,date:'2026-09-24'}),tx({id:'s1',amount:1300,date:'2026-09-01'}),tx({id:'s2',amount:1300,date:'2026-09-15'})];
+ x=c.dailyAllowance('2026-09-22');assert.equal(x.payday,'2026-09-28');assert.equal(x.days,6);assert.equal(x.balance,2400);assert.equal(x.planned,-150);assert.equal(x.available,2250);assert.equal(x.perDay,375);
+ assert.equal(x.pace,100,'2600 € over 26 days since the last pay on 28 Aug');assert.equal(x.level,'green');
+ c.state.transactions.push(tx({id:'s3',amount:9000,date:'2026-09-20'}));x=c.dailyAllowance('2026-09-22');assert.equal(x.level,'red');assert.ok(x.available<0);
+ c.setApplePayAccount('a',false);x=c.dailyAllowance('2026-09-22');assert.equal(x.account,null,'no default account: all accounts');
+});
+test('subscriptions: same merchant, same amount, every month, not Apple Pay, not already a recurrence',()=>{
+ const c=setup();
+ const m=(id,note,amount,date,extra={})=>tx({id,note,amount,date,category:'Loisirs',...extra});
+ c.state.transactions=[m('n1','Netflix',13.49,'2026-07-05'),m('n2','Netflix',13.49,'2026-08-05'),m('n3','Netflix',13.49,'2026-09-05'),
+  m('g1','Salle de sport',29.9,'2026-08-10'),m('g2','Salle de sport',30.5,'2026-09-10'),
+  m('o1','Cadeau',80,'2026-09-12'),m('x1','Ancien abo',9,'2026-03-01'),m('x2','Ancien abo',9,'2026-04-01'),
+  m('a1','Café test',3,'2026-08-15',{source:'applepay',merchant:'Café test'}),m('a2','Café test',3,'2026-09-15',{source:'applepay',merchant:'Café test'}),
+  m('sp1','Spotify',10.99,'2026-08-03'),m('sp2','Spotify',10.99,'2026-09-03'),m('v1','Variable',10,'2026-08-03'),m('v2','Variable',40,'2026-09-03')];
+ c.state.recurring=[rule({id:'sp',note:'Spotify',amount:10.99,day:3})];
+ let subs=plain(c.detectSubscriptions('2026-09-22'));assert.deepEqual(subs.map(s=>s.label),['Salle de sport','Netflix']);
+ assert.deepEqual({amount:subs[1].amount,day:subs[1].day,count:subs[1].count,category:subs[1].category},{amount:13.49,day:5,count:3,category:'Loisirs'});
+ c.ignoreSubscription('salle de sport');assert.deepEqual(plain(c.detectSubscriptions('2026-09-22')).map(s=>s.label),['Netflix']);
+ c.materializeRecurring();const before=c.state.transactions.length;c.genId=()=> 'netflix';assert.equal(c.acceptSubscription('netflix'),true);
+ const r=c.state.recurring.find(x=>x.id==='netflix');assert.equal(r.startDate,'2026-09-06');assert.equal(r.day,5);assert.equal(r.amount,13.49);assert.equal(c.state.transactions.length,before,'September not doubled');
+ assert.equal(c.detectSubscriptions('2026-09-22').length,0);
+});
+test('variable salary: the payday comes from the settings or the last salary entered, and a reminder asks for the amount',()=>{
+ const c=setup();c.state.accounts[0].initialBalance=3000;c.setApplePayAccount('a',true);
+ c.state.transactions=[tx({id:'s1',type:'income',category:'Salaire',amount:2310.55,date:'2026-08-27'})];
+ let x=c.dailyAllowance('2026-09-22');assert.equal(x.payday,'2026-09-27','learned from the last salary');assert.equal(x.paySource,'learned');assert.equal(x.days,5);
+ c.state.payDay=31;x=c.dailyAllowance('2026-09-22');assert.equal(x.payday,'2026-09-30','day 31 is moved to the last day of the month');assert.equal(x.paySource,'setting');
+ c.state.payDay=0;
+ assert.equal(c.paydayReminder('2026-09-26'),null,'before payday');
+ let r=c.paydayReminder('2026-09-28');assert.equal(r.date,'2026-09-27');assert.equal(r.lastAmount,2310.55);assert.equal(r.category,'Salaire');
+ assert.equal(c.paydayReminder('2026-10-01'),null,'more than 3 days later');
+ c.state.transactions.push(tx({id:'s2',type:'income',category:'Salaire',amount:2198.4,date:'2026-09-26'}));assert.equal(c.paydayReminder('2026-09-28'),null,'salary entered (paid a day early)');
+ c.state.transactions.pop();c.state.payDismissed='2026-09-27';assert.equal(c.paydayReminder('2026-09-28'),null,'"not yet" hides it for this pay');
+ c.state.transactions=[tx({id:'old',type:'income',category:'Salaire',amount:2000,date:'2026-05-27'})];assert.equal(c.dailyAllowance('2026-09-22').payday,null,'too old to guess: end of month');
+});
