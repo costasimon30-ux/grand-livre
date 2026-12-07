@@ -109,7 +109,7 @@ test('photos removed before upload are never deleted remotely; uploaded ones are
 test('catalogue search matches names and licences, ignores accents and accepts version-1 files',()=>{
  const c=setup(),catalog=JSON.parse(fs.readFileSync(require('node:path').join(__dirname,'pop-catalog.json'),'utf8'));
  const index=c.catalogIndex(catalog);assert.ok(index.length>20000);
- const spider=c.searchCatalog(index,'spider-man',12);assert.equal(spider.length,12);assert.ok(spider.every(r=>/spider-man/i.test(r.name+' '+r.series)));assert.ok(/^https:\/\//.test(spider[0].image));
+ const spider=c.searchCatalog(index,'spider-man',12);assert.equal(spider.length,12);assert.ok(spider.every(r=>/spider-man/i.test(r.name+' '+r.series)));assert.ok(spider.some(r=>/^https:\/\//.test(r.image)));assert.ok(spider.every((r,i)=>!i||(spider[i-1].year||'')>=(r.year||'')||c.normalizeSearch(r.name).indexOf('spider man')===0),'newest first');
  assert.ok(c.searchCatalog(index,'vader star wars',5).length>0);assert.deepEqual(plain(c.searchCatalog(index,'a',5)),[]);
  const tiny=c.catalogIndex({imageBase:'https://x/',items:[['Élodie','Disney','e.jpg'],['Groot','Marvel','']]});
  assert.equal(c.searchCatalog(tiny,'elodie',5)[0].image,'https://x/e.jpg');assert.equal(c.searchCatalog(tiny,'groot marvel',5)[0].image,'');
@@ -498,4 +498,14 @@ test('one-tap Pop add from a suggestion: add, already there, wanted then bought'
  assert.equal(c.quickAddPop(other,'wanted'),'added');assert.equal(c.state.pops[1].status,'wanted');assert.equal(c.state.pops[1].photoUrl,undefined);
  assert.equal(c.quickAddPop(other,'owned'),'moved');assert.equal(c.state.pops[1].status,'owned');assert.equal(c.state.pops.length,2);
  assert.equal(c.quickAddPop({name:'Annonce sans numéro',image:'',source:'eBay'},'wanted'),'form');assert.equal(opened.status,'wanted');assert.equal(c.state.pops.length,2);
+});
+test('a Pop missing from the catalogue is understood from what was typed',()=>{
+ const c=setup();c.suggest.catalogIndex=c.catalogIndex({imageBase:'',items:[['Pikachu','Pokemon','',' 353'],['Groot','Marvel','']]});
+ assert.deepEqual(plain(c.parsePopQuery('pokemon 884 espeon pastel')),{number:'884',name:'Espeon Pastel',series:'Pokemon',image:'',source:'Saisie'});
+ assert.deepEqual(plain(c.parsePopQuery('#1362 deadpool')),{number:'1362',name:'Deadpool',series:'',image:'',source:'Saisie'});
+ assert.equal(c.parsePopQuery('espeon').number,'');assert.equal(c.parsePopQuery('   '),null);
+ c.state.pops=[{id:'x',number:'10',name:'Thing',series:'Les Quatre Fantastiques',status:'owned',updatedAt:1}];
+ assert.equal(c.parsePopQuery('les quatre fantastiques 77 torche').series,'Les Quatre Fantastiques','licence from my own collection');
+ let n=0;c.genId=()=> 'q'+(++n);c.adoptRemotePhoto=()=>{};
+ assert.equal(c.quickAddPop(c.parsePopQuery('pokemon 884 espeon pastel'),'wanted'),'added');assert.equal(c.state.pops[1].name,'Espeon Pastel');assert.equal(c.state.pops[1].series,'Pokemon');
 });

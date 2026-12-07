@@ -181,6 +181,12 @@
   .pop-actions{display:flex;justify-content:flex-end;gap:6px;padding:10px 12px 12px;}
   .pop-online{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px;}
   .pop-online p{flex-basis:100%;margin:0;}
+  .pop-typed{flex-direction:column;align-items:stretch;}
+  .pop-typed-line{display:flex;flex-direction:column;gap:2px;}
+  .pop-typed-line strong{font-size:15px;overflow-wrap:anywhere;}
+  .pop-typed-actions{display:flex;flex-wrap:wrap;gap:8px;}
+  .pop-typed-actions .btn{flex:1;justify-content:center;}
+  .pop-more{width:100%;margin-top:12px;justify-content:center;}
   /* une longue recherche (code-barres, nom à rallonge) passe à la ligne au lieu de déborder */
   .pop-online .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:center;}
   .pop-section-title{margin:0 0 12px;font:10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);}
@@ -3576,12 +3582,11 @@ function searchCatalog(index, query, limit){
   }
   hits.sort(function(a,b){
     return rank(a)-rank(b) ||
-      (numbers.length ? (b.year||'').localeCompare(a.year||'') : 0) ||
+      (b.year||'').localeCompare(a.year||'') ||
       (a.image ? 0 : 1)-(b.image ? 0 : 1) ||
       a.name.length-b.name.length || a.name.localeCompare(b.name,'fr');
   });
-  /* un numéro est partagé par plusieurs licences : on en montre davantage */
-  return hits.slice(0, numbers.length && words.length===1 ? Math.max(limit||12, 30) : (limit||12));
+  return limit ? hits.slice(0, limit) : hits;
 }
 function loadCatalog(){
   if(!suggest.catalogPromise){
@@ -3631,19 +3636,20 @@ function searchPopSuggestions(raw){
   clearTimeout(suggest.timer);
   if(suggest.controller){ suggest.controller.abort(); suggest.controller = null; }
   suggest.query = q;
+  suggest.shown = 12;
   suggest.catalogResults = [];
   suggest.ebayResults = [];
   if(q.length<2 && !/^\d$/.test(q)){ suggest.catalog = suggest.ebay = 'idle'; renderPopSuggest(); return; }
 
   if(suggest.catalogIndex){
     suggest.catalog = 'done';
-    suggest.catalogResults = searchCatalog(suggest.catalogIndex, q, 12);
+    suggest.catalogResults = searchCatalog(suggest.catalogIndex, q, 200);
   } else {
     suggest.catalog = 'loading';
     loadCatalog().then(function(index){
       if(seq!==suggest.seq) return;
       suggest.catalog = 'done';
-      suggest.catalogResults = searchCatalog(index, q, 12);
+      suggest.catalogResults = searchCatalog(index, q, 200);
       renderPopSuggest();
     }, function(){
       if(seq!==suggest.seq) return;
@@ -3665,6 +3671,42 @@ function searchPopSuggestions(raw){
 }
 /* Plusieurs Pop partagent un numéro (une par licence) : il faut le même numéro
    et, en plus, le même nom ou la même licence pour dire « déjà dans la liste ». */
+/* Ce que tu as tapé, compris comme une Pop : le premier nombre de 1 à 5
+   chiffres est le numéro, une licence connue (de ta collection ou du
+   catalogue) est reconnue, le reste forme le nom. « pokemon 884 espeon pastel »
+   donne #884 Espeon Pastel, licence Pokemon. */
+var licenceCache = null;
+function knownLicences(){
+  var cacheKey = state.pops.length+':'+(suggest.catalogIndex ? suggest.catalogIndex.length : 0);
+  if(!licenceCache || licenceCache.n!==cacheKey){
+    var map = Object.create(null);
+    (suggest.catalogIndex||[]).forEach(function(i){ if(i.series) map[normalizeSearch(i.series)] = map[normalizeSearch(i.series)] || i.series; });
+    state.pops.forEach(function(p){ if(p.series) map[normalizeSearch(p.series)] = p.series; });
+    licenceCache = {n:cacheKey, map:map, keys:Object.keys(map).filter(function(k){ return k.length>=3; }).sort(function(a,b){ return b.length-a.length; })};
+  }
+  return licenceCache;
+}
+function parsePopQuery(raw){
+  var text = String(raw||'').replace(/#/g,' ').replace(/\s+/g,' ').trim();
+  if(!text) return null;
+  var number = '', m = text.match(/(^|\s)(\d{1,5})(?=\s|$)/);
+  if(m){ number = m[2]; text = (text.slice(0, m.index)+' '+text.slice(m.index+m[0].length)).replace(/\s+/g,' ').trim(); }
+  var series = '', norm = ' '+normalizeSearch(text)+' ', lic = knownLicences();
+  for(var i=0;i<lic.keys.length;i++){
+    if(norm.indexOf(' '+lic.keys[i]+' ')!==-1){
+      series = lic.map[lic.keys[i]];
+      var words = lic.keys[i].split(' ').length, parts = text.split(' '), out = [];
+      for(var j=0;j<parts.length;j++){
+        if(normalizeSearch(parts.slice(j, j+words).join(' '))===lic.keys[i] && !out.done){ j += words-1; out.done = true; continue; }
+        out.push(parts[j]);
+      }
+      text = out.join(' ');
+      break;
+    }
+  }
+  var name = text.split(' ').filter(Boolean).map(function(w){ return w.charAt(0).toUpperCase()+w.slice(1); }).join(' ');
+  return {number:number, name:name, series:series, image:'', source:'Saisie'};
+}
 function suggestionPop(r){
   var n = normalizeSearch(r.name), s = normalizeSearch(r.series);
   if(r.number) return samePopNumber(r.number, null).find(function(p){
@@ -3711,7 +3753,8 @@ function renderPopSuggest(){
   if(q.length>=2){
     html += '<p class="pop-section-title">Suggestions'+(suggest.results.length ? ' · '+suggest.results.length : '')+'</p>';
     if(suggest.results.length){
-      html += '<div class="pop-suggest-grid">'+suggest.results.map(function(r, i){
+      var shown = suggest.results.slice(0, suggest.shown||12);
+      html += '<div class="pop-suggest-grid">'+shown.map(function(r, i){
         var mine = suggestionPop(r);
         var actions = mine
           ? '<span class="pop-suggest-state '+mine.status+'">'+(mine.status==='owned' ? '✓ Dans ta collection' : '♡ Dans tes recherchées')+'</span>'+
@@ -3734,14 +3777,29 @@ function renderPopSuggest(){
           '<div class="pop-suggest-actions">'+actions+'</div>'+
         '</div>';
       }).join('')+'</div>';
+      if(suggest.results.length > shown.length) html += '<button class="btn btn-ghost pop-more" data-act="pop-more">Voir plus ('+(suggest.results.length-shown.length)+' autres)</button>';
     } else if(!busy){
-      html += '<p class="faint small pop-suggest-note">Aucune suggestion pour « '+escapeHtml(q)+' ».</p>';
+      html += '<p class="faint small pop-suggest-note">Aucune suggestion pour « '+escapeHtml(q)+' » dans le catalogue.</p>';
     }
     if(notes.length) html += '<p class="faint small pop-suggest-note">'+notes.map(escapeHtml).join(' · ')+'</p>';
   }
-  html += '<div class="card card-pad pop-online">'+
-    '<a class="btn btn-ghost btn-sm" href="'+escapeHtml(popSearchUrl(q))+'" target="_blank" rel="noopener noreferrer">'+icon('search')+' Chercher « '+escapeHtml(q)+' » sur Google Images</a>'+
-    '<button class="btn btn-ghost btn-sm" data-act="pop-add-from-search">'+icon('plus')+' Ajouter « '+escapeHtml(q)+' » à la main</button>'+
+  var typed = parsePopQuery(q);
+  suggest.typed = typed;
+  var typedMine = typed && typed.number && typed.name ? suggestionPop(typed) : null;
+  html += '<div class="card card-pad pop-online pop-typed">'+
+    '<p class="pop-section-title" style="margin:0;">Pas dans les suggestions ? Ajoute-la telle que tu l’as tapée</p>'+
+    (typed && typed.name
+      ? '<div class="pop-typed-line"><strong>'+(typed.number ? '#'+escapeHtml(typed.number)+' ' : '')+escapeHtml(typed.name)+'</strong>'+
+          (typed.series ? '<span class="faint small">'+escapeHtml(typed.series)+'</span>' : '')+
+          (!typed.number ? '<span class="faint small">Ajoute le numéro dans la recherche (ex. « 884 '+escapeHtml(typed.name.toLowerCase())+' »).</span>' : '')+'</div>'+
+        (typedMine ? '<span class="pop-suggest-state '+typedMine.status+'">'+(typedMine.status==='owned' ? '✓ Dans ta collection' : '♡ Dans tes recherchées')+'</span>' :
+        '<div class="pop-typed-actions">'+
+          '<button class="btn btn-primary btn-sm" data-act="pop-quick-typed" data-status="owned">✓ Je l’ai</button>'+
+          '<button class="btn btn-ghost btn-sm" data-act="pop-quick-typed" data-status="wanted">♡ Je la cherche</button>'+
+          '<button class="btn btn-ghost btn-sm" data-act="pop-add-from-search">Modifier avant</button>'+
+        '</div>')
+      : '')+
+    '<a class="btn btn-ghost btn-sm" href="'+escapeHtml(popSearchUrl(q))+'" target="_blank" rel="noopener noreferrer">'+icon('search')+' Chercher la photo sur Google Images</a>'+
   '</div>';
   wrap.innerHTML = html;
 }
@@ -4777,7 +4835,15 @@ function handleAction(btn, act){
   else if(act==='export-pops-csv'){ exportPopsCSV(); }
   else if(act==='toggle-pop-form'){ if(state.showPopForm){ closePopForm(); } else { openPopForm(null, null); } }
   else if(act==='edit-pop'){ openPopForm(btn.getAttribute('data-id'), null); }
-  else if(act==='pop-add-from-search'){ openPopForm(null, prefillFromSearch(state.popFilters.search)); }
+  else if(act==='pop-add-from-search'){ var tp = parsePopQuery(state.popFilters.search); openPopForm(null, tp && tp.name ? {number:tp.number, name:tp.name, series:tp.series} : prefillFromSearch(state.popFilters.search)); }
+  else if(act==='pop-more'){ suggest.shown = (suggest.shown||12)+24; renderPopSuggest(); }
+  else if(act==='pop-quick-typed'){
+    var tdone = quickAddPop(suggest.typed, btn.getAttribute('data-status'));
+    if(tdone==='added' || tdone==='moved'){
+      renderPopList(); renderPopSummary(); renderPopSuggest();
+      var ps2 = document.getElementById('pop-search'); if(ps2){ try{ ps2.focus({preventScroll:true}); }catch(err){ ps2.focus(); } ps2.select(); }
+    }
+  }
   else if(act==='pop-quick'){
     var qr = suggest.results[Number(btn.getAttribute('data-idx'))];
     var done = quickAddPop(qr, btn.getAttribute('data-status'));
