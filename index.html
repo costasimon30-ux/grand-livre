@@ -187,6 +187,18 @@
   .pop-typed-actions{display:flex;flex-wrap:wrap;gap:8px;}
   .pop-typed-actions .btn{flex:1;justify-content:center;}
   .pop-more{width:100%;margin-top:12px;justify-content:center;}
+  .pop-batch-open{display:flex;justify-content:flex-end;margin:-6px 0 12px;}
+  .pop-batch textarea{width:100%;min-height:120px;font:13px/1.5 var(--mono);}
+  .pb-rows{display:flex;flex-direction:column;gap:6px;}
+  .pb-row{display:grid;grid-template-columns:auto 44px minmax(0,1fr);gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-sunken);cursor:pointer;}
+  .pb-row.off{opacity:.55;}
+  .pb-row input[type=checkbox]{width:20px;height:20px;margin:0;}
+  .pb-txt{display:flex;flex-direction:column;min-width:0;gap:1px;}
+  .pb-txt strong{font-size:13px;overflow-wrap:anywhere;}
+  .pb-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px;}
+  .pb-tag{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;padding:2px 6px;border-radius:6px;background:var(--bg-raised);}
+  .pb-tag.ok{color:var(--forest);} .pb-tag.maybe{color:var(--caramel);} .pb-tag.typed{color:var(--ink-soft);} .pb-tag.mine{color:var(--ink-faint);}
+  .pb-switch{border:0;background:none;padding:0;color:var(--ink-soft);font:inherit;font-size:11px;text-decoration:underline;cursor:pointer;}
   .pop-last{margin-bottom:16px;border-left:3px solid var(--forest);}
   .pop-last-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;}
   .pop-last-title{font-size:12px;font-weight:800;color:var(--forest);}
@@ -3083,6 +3095,157 @@ function cleanPop(p){
   ['series','note','photoId','photoUrl'].forEach(function(k){ if(!p[k]) delete p[k]; });
   return p;
 }
+/* ---------- ajout en lot ----------
+   On colle une liste (une Pop par ligne, ou séparées par « · ») : « 884 Espeon »,
+   « 1744 Stitch with Voodoo Chart (Chase) », « SE Sulley ». Chaque ligne est
+   rapprochée du catalogue : même numéro et nom ressemblant, sinon le nom seul.
+   On vérifie, puis tout s'ajoute d'un coup. */
+function batchTokens(t){ return normalizeSearch(t).replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(function(w){ return w && ['the','with','de','la','le','les','and','et','of'].indexOf(w)===-1; }); }
+/* Mots de précision en français → ceux du catalogue (en anglais). */
+var BATCH_SYNONYMS = {floque:'flocked', floquee:'flocked', phosphorescent:'glow', phosphorescente:'glow', noel:'holiday', metallise:'metallic', metallisee:'metallic', diamant:'diamond', chase:'chase'};
+function batchTokensWithNotes(name, note){
+  return batchTokens(name+' '+(note||'')).map(function(w){ return BATCH_SYNONYMS[w] || w; });
+}
+/* Ressemblance entre ce que tu as écrit et un nom du catalogue : part de tes mots
+   retrouvés, moins une pénalité par précision de variante (« Flocked »,
+   « Glow in the Dark »…) que tu n'as pas mentionnée. */
+function nameScore(typed, name, note){
+  var a = batchTokensWithNotes(typed, ''), all = batchTokensWithNotes(typed, note), b = batchTokens(name);
+  if(!a.length || !b.length) return 0;
+  var hit = a.filter(function(w){ return b.indexOf(w)!==-1; }).length;
+  var variant = (String(name).match(/[(\[][^)\]]*[)\]]/g)||[]).join(' ');
+  var extra = batchTokens(variant).filter(function(w){ return all.indexOf(w)===-1; }).length;
+  var bonus = batchTokens(variant).filter(function(w){ return all.indexOf(w)!==-1; }).length;
+  return hit / a.length - 0.12*extra + 0.05*bonus;
+}
+function sameNumber(a, b){ return !!a && !!b && /^\d+$/.test(a) && /^\d+$/.test(b) && Number(a)===Number(b); }
+function parseBatchText(text){
+  var parts = [];
+  String(text||'').split(/\n/).forEach(function(line){
+    line = line.replace(/\*\*[^*]*\*\*\s*(\([^)]*\))?\s*:?/g,' ').replace(/^\s*(étagère|etagere|shelf)\s*\d*\s*[:\-]?/i,' ');
+    line.split(/\s+·\s+|\s*•\s*|;/).forEach(function(x){ parts.push(x); });
+  });
+  var out = [], byKey = Object.create(null);
+  parts.forEach(function(raw){
+    var t = raw.replace(/^[\s\-–—*•·]+/,'').replace(/[⚠️✓]/g,'').replace(/\s+/g,' ').trim();
+    if(!t || /^à part\s*:?$/i.test(t)) return;
+    var notes = [], m;
+    t = t.replace(/\(([^)]*)\)/g, function(_, inner){ inner = inner.trim(); if(inner && !/^sans num/i.test(inner)) notes.push(inner); return ' '; }).replace(/\s+/g,' ').trim();
+    var number = '';
+    if((m = t.match(/^#?(\d{1,5}|SE)(?![\w-])\s*/i))){ number = m[1].toUpperCase()==='SE' ? 'SE' : m[1]; t = t.slice(m[0].length); }
+    t = t.replace(/[?:]+$/,'').trim();
+    if(!t) return;
+    var dup = notes.some(function(n){ return /double/i.test(n); });
+    notes = notes.filter(function(n){ return !/double/i.test(n); });
+    var key = number+'|'+batchTokens(t).join(' ')+'|'+notes.join(',').toLowerCase();
+    if(byKey[key]){ byKey[key].count++; return; }
+    var row = {number:number, name:t, note:notes.join(', '), count:dup ? 2 : 1};
+    byKey[key] = row; out.push(row);
+  });
+  return out;
+}
+/* Le meilleur rapprochement d'une ligne dans le catalogue, ou null. */
+function matchBatchRow(row, index){
+  var best = null, bestScore = -9;
+  if(row.number){
+    /* un numéro donné : seule une Pop de ce numéro convient ; sinon, ton texte */
+    if(row.number==='SE') return null;
+    index.forEach(function(item){
+      if(!sameNumber(item.number, row.number)) return;
+      var sc = nameScore(row.name, item.name, row.note) + (item.image ? 0.01 : 0) + (item.year ? Number(item.year)/1e6 : 0);
+      if(sc > bestScore){ best = item; bestScore = sc; }
+    });
+    /* « sûr » seulement si le nom correspond sans variante non demandée (Glow, Chrome…) */
+    return best && bestScore >= 0.34 ? {item:best, sure:bestScore>=0.95, byName:false} : null;
+  }
+  searchCatalog(index, row.name, 40).forEach(function(item){
+    var sc = nameScore(row.name, item.name, row.note);
+    if(sc > bestScore){ best = item; bestScore = sc; }
+  });
+  return best && bestScore >= 0.75 ? {item:best, sure:false, byName:true} : null;
+}
+/* Déjà dans ta liste ? Même numéro et nom ressemblant (« Espeon » ≈ « Espeon Pastel »). */
+function batchExisting(pop, pops){
+  pops = pops || state.pops;
+  return pops.find(function(p){
+    if(!(sameNumber(p.number, pop.number) || (p.number===pop.number && p.number))) return false;
+    return nameScore(pop.name, p.name)>=0.5 || nameScore(p.name, pop.name)>=0.5;
+  }) || null;
+}
+function buildBatchRows(text, index){
+  return parseBatchText(text).map(function(r){
+    var m = matchBatchRow(r, index||[]);
+    var pop = {number:m && !m.byName ? m.item.number : r.number, name:m ? m.item.name : r.name, series:m ? m.item.series : '', image:m ? m.item.image : ''};
+    if(m && m.byName && r.number) pop.number = r.number;
+    var mine = pop.number ? (suggestionPop(pop) || batchExisting(pop) || (r.number ? batchExisting({number:r.number, name:r.name}) : null)) : null;
+    return {typed:r, match:m, pop:pop, mine:mine, include:!mine && (!!m || !!r.number), useTyped:false};
+  });
+}
+function batchFinalPop(row, status){
+  var t = row.typed, useCat = row.match && !row.useTyped;
+  var notes = [row.typed.note, row.typed.count>1 ? 'En double (×'+row.typed.count+')' : ''].filter(Boolean);
+  return {number:String((useCat ? row.pop.number : t.number) || '—').slice(0,20), name:String(useCat ? row.pop.name : t.name).slice(0,80),
+    series:String(useCat ? row.pop.series : '').slice(0,60), note:uniq(notes).join(' · ').slice(0,120), status:status,
+    photoUrl:useCat && validPhotoUrl(row.pop.image) ? row.pop.image : ''};
+}
+/* Ajoute toutes les lignes cochées ; une seule sauvegarde, photos rapatriées une à une. */
+function addBatchPops(rows, status){
+  var added = [], skipped = 0, before = state.pops.slice(), keys = Object.create(null);
+  rows.forEach(function(r){
+    if(!r.include) return;
+    var data = batchFinalPop(r, status);
+    if(!data.number || !data.name || (data.photoUrl && !validPhotoUrl(data.photoUrl))){ skipped++; return; }
+    /* déjà là avant le lot ? ou ligne identique (même précision) dans le lot ? */
+    if(batchExisting(data, before)){ skipped++; return; }
+    var key = data.number+'|'+normalizeSearch(data.name)+'|'+normalizeSearch(data.note);
+    if(keys[key]){ skipped++; return; }
+    keys[key] = 1;
+    data.id = genId(); data.createdAt = new Date().toISOString();
+    stamp(cleanPop(data));
+    state.pops.push(data); added.push(data);
+  });
+  if(added.length) persist();
+  var queue = added.filter(function(p){ return p.photoUrl; }).map(function(p){ return [p.id, p.photoUrl]; });
+  (function next(){ var j = queue.shift(); if(!j) return; adoptRemotePhoto(j[0], j[1]); setTimeout(next, 400); })();
+  return {added:added.length, skipped:skipped};
+}
+function renderPopBatch(){
+  var wrap = document.getElementById('pop-batch');
+  if(!wrap) return;
+  var b = state.popBatch;
+  if(!b){ wrap.innerHTML = ''; return; }
+  var html = '<div class="card form-card pop-batch">'+
+    '<h3>Ajout en lot</h3>'+
+    '<p class="faint small" style="margin:-8px 0 12px;">Colle ta liste : une Pop par ligne, ou séparées par « · ». Le numéro d’abord, puis le nom, et entre parenthèses une précision (Chase, floquée, en double…).</p>'+
+    '<div class="field"><textarea id="pb-text" rows="6" placeholder="884 Espeon&#10;1744 Stitch with Voodoo Chart (Chase)&#10;SE Sulley">'+escapeHtml(b.text||'')+'</textarea></div>'+
+    '<div class="field"><label>Ajouter comme</label><div class="type-toggle">'+
+      '<label class="type-opt"><input type="radio" name="pb-status" value="owned"'+(b.status!=='wanted'?' checked':'')+'><span class="income">Dans la collection</span></label>'+
+      '<label class="type-opt"><input type="radio" name="pb-status" value="wanted"'+(b.status==='wanted'?' checked':'')+'><span class="transfer">Recherchées</span></label>'+
+    '</div></div>'+
+    '<div class="form-actions"><button class="btn btn-primary" data-act="pop-batch-analyse">Analyser la liste</button><button class="btn btn-ghost" data-act="pop-batch-toggle">Fermer</button></div>';
+  if(b.busy) html += '<p class="faint small">Chargement du catalogue…</p>';
+  if(b.rows){
+    var n = b.rows.filter(function(r){ return r.include; }).length;
+    var found = b.rows.filter(function(r){ return r.match; }).length, mine = b.rows.filter(function(r){ return r.mine; }).length;
+    html += '<p class="pop-section-title" style="margin:16px 0 8px;">'+b.rows.length+' ligne(s) · '+found+' trouvée(s) dans le catalogue'+(mine ? ' · '+mine+' déjà dans ta liste' : '')+'</p>'+
+      '<div class="pb-rows">'+b.rows.map(function(r, i){
+        var useCat = r.match && !r.useTyped, p = batchFinalPop(r, b.status||'owned');
+        var state2 = r.mine ? '<span class="pb-tag mine">Déjà dans ta liste</span>'
+          : (useCat ? '<span class="pb-tag '+(r.match.sure?'ok':'maybe')+'">'+(r.match.sure ? 'Catalogue' : 'À vérifier')+'</span>' : '<span class="pb-tag typed">'+(r.match ? 'Ton texte' : 'Pas trouvée : ton texte')+'</span>');
+        return '<label class="pb-row'+(r.include?'':' off')+'">'+
+          '<input type="checkbox" data-pb-include="'+i+'"'+(r.include?' checked':'')+(r.mine?' disabled':'')+'>'+
+          '<span class="pf-catalog-img">'+icon('image')+(useCat && r.pop.image ? '<img src="'+escapeHtml(r.pop.image)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '')+'</span>'+
+          '<span class="pb-txt"><strong>#'+escapeHtml(p.number)+' '+escapeHtml(p.name)+'</strong>'+
+            '<span class="faint small">'+escapeHtml([p.series, p.note].filter(Boolean).join(' · '))+'</span>'+
+            (useCat && batchTokens(r.typed.name).join(' ')!==batchTokens(p.name).join(' ') ? '<span class="faint small">Tu as écrit : '+escapeHtml((r.typed.number?r.typed.number+' ':'')+r.typed.name)+'</span>' : '')+
+            '<span class="pb-meta">'+state2+(r.match && !r.mine ? ' <button type="button" class="pb-switch" data-act="pop-batch-switch" data-idx="'+i+'">'+(r.useTyped ? 'Utiliser le catalogue' : 'Garder mon texte')+'</button>' : '')+'</span>'+
+          '</span></label>';
+      }).join('')+'</div>'+
+      '<div class="form-actions" style="margin-top:14px;"><button class="btn btn-primary" data-act="pop-batch-add"'+(n?'':' disabled')+'>Tout ajouter ('+n+')</button></div>';
+  }
+  wrap.innerHTML = html + '</div>';
+  hydratePhotos(wrap);
+}
 function createPop(data){
   data.id = genId();
   data.createdAt = new Date().toISOString();
@@ -3393,10 +3556,13 @@ function renderPopsPage(){
         '<option value="wanted"'+(state.popFilters.status==='wanted'?' selected':'')+'>Recherchées</option>'+
       '</select>'+
     '</div>'+
+    '<div class="pop-batch-open"><button class="btn btn-ghost btn-sm" data-act="pop-batch-toggle">📋 Ajout en lot</button></div>'+
+    '<div id="pop-batch"></div>'+
     '<div id="pop-list"></div>'+
     '<div id="pop-suggest"></div>';
   renderPopSummary();
   renderPopForm();
+  renderPopBatch();
   renderPopList();
   renderPopSuggest();
   if(funkodexDue() && navigator.onLine) refreshFunkodex(false).then(function(changed){
@@ -5039,6 +5205,27 @@ function handleAction(btn, act){
     var fr = refreshFunkodex(true); renderSettingsPage();
     fr.then(function(ok){ if(state.page==='settings') renderSettingsPage(); var i = state.funkodexInfo||{}; showToast(ok ? 'Catalogue FunkoDex à jour : '+(i.count||0).toLocaleString('fr-FR')+' Pop.' : (i.error ? 'Catalogue FunkoDex : '+i.error : 'Catalogue FunkoDex déjà à jour.'), !ok && !!i.error); });
   }
+  else if(act==='pop-batch-toggle'){ state.popBatch = state.popBatch ? null : {text:'', status:'owned', rows:null}; renderPopBatch(); var ta = document.getElementById('pb-text'); if(ta) ta.focus(); }
+  else if(act==='pop-batch-analyse'){
+    var pb = state.popBatch; if(!pb) return;
+    pb.text = document.getElementById('pb-text').value;
+    var st = document.querySelector('input[name="pb-status"]:checked'); pb.status = st ? st.value : 'owned';
+    pb.busy = true; pb.rows = null; renderPopBatch();
+    loadCatalog().then(function(index){ return index; }, function(){ return []; }).then(function(index){
+      pb.busy = false; pb.rows = buildBatchRows(pb.text, index); renderPopBatch();
+      if(!pb.rows.length) showToast('Aucune ligne reconnue dans la liste.', true);
+    });
+  }
+  else if(act==='pop-batch-switch'){
+    var bs = state.popBatch, bi = Number(btn.getAttribute('data-idx'));
+    if(bs && bs.rows && bs.rows[bi]){ e.preventDefault(); bs.rows[bi].useTyped = !bs.rows[bi].useTyped; renderPopBatch(); }
+  }
+  else if(act==='pop-batch-add'){
+    var ba = state.popBatch; if(!ba || !ba.rows) return;
+    var res = addBatchPops(ba.rows, ba.status||'owned');
+    showToast(res.added+' Pop ajoutée'+(res.added>1?'s':'')+(res.skipped ? ' · '+res.skipped+' ignorée'+(res.skipped>1?'s':'')+' (déjà là ou incomplètes)' : '')+'.');
+    state.popBatch = null; renderPopBatch(); renderPopSummary(); renderPopList();
+  }
   else if(act==='pop-last-close'){ state.lastPopId = null; renderPopSuggest(); }
   else if(act==='pop-paste-photo' || act==='pf-paste-photo'){
     var ppid = btn.getAttribute('data-id');
@@ -5240,6 +5427,10 @@ document.addEventListener('change', function(e){
       if(state.page==='transactions') renderTransactionsPage(); else renderPageShell();
     }
   }
+  if(e.target.getAttribute && e.target.getAttribute('data-pb-include')!==null && state.popBatch && state.popBatch.rows){
+    var ri = Number(e.target.getAttribute('data-pb-include')); if(state.popBatch.rows[ri]){ state.popBatch.rows[ri].include = !!e.target.checked; renderPopBatch(); }
+  }
+  if(e.target.name==='pb-status' && state.popBatch){ state.popBatch.status = e.target.value; renderPopBatch(); }
   if(e.target.id==='pop-status-filter'){ state.popFilters.status = e.target.value; renderPopList(); }
 });
 

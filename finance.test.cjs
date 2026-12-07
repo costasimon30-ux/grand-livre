@@ -529,3 +529,21 @@ test('FunkoDex records become catalogue rows and only add what the built-in cata
  assert.deepEqual(merged.map(i=>i.name+'/'+i.source),['Espeon/Catalogue','Espeon (Soft Color)/FunkoDex','Pikachu & Friends/FunkoDex','Sans numéro/FunkoDex']);
  assert.equal(c.searchCatalog(merged,'884 soft',5)[0].name,'Espeon (Soft Color)');
 });
+test('batch Pop add: the shelf list is parsed, matched by number, then added at once',()=>{
+ const c=setup();
+ const rows=plain(c.parseBatchText('**Étagère 1** : 2-pack Simon & Lea (sans numéro) · 1553 Lady with Puppy · SE Sulley\n- 01 Darth Vader\n1744 Stitch with Voodoo Chart (Chase) · 1744 Stitch with Voodoo Chart (Chase) · 1250 Winnie the Pooh (floqué)\n\n**À part** : 1331 Bell in Lantern'));
+ assert.deepEqual(rows,[{number:'',name:'2-pack Simon & Lea',note:'',count:1},{number:'1553',name:'Lady with Puppy',note:'',count:1},{number:'SE',name:'Sulley',note:'',count:1},
+  {number:'01',name:'Darth Vader',note:'',count:1},{number:'1744',name:'Stitch with Voodoo Chart',note:'Chase',count:2},{number:'1250',name:'Winnie the Pooh',note:'floqué',count:1},{number:'1331',name:'Bell in Lantern',note:'',count:1}]);
+ const idx=c.catalogIndex({imageBase:'https://x/',items:[['Lady With Puppy','Disney','l.png','1553'],['Darth Vader','Star Wars','v.png','1'],['Winnie the Pooh [Flocked]','Winnie the Pooh','wf.png','1250'],['Winnie the Pooh (Glow)','Winnie the Pooh','wg.png','1250'],['Tinker Bell in Lantern','Disney 100','t.png','1331'],['Sulley','Disney','s.png','4'],['Groot','Marvel','','1744']]});
+ c.state.pops=[{id:'own',number:'1331',name:'Tinker Bell in Lantern',series:'Disney 100',status:'owned',updatedAt:1}];
+ const b=c.buildBatchRows(c.state&&'1553 Lady with Puppy\nSE Sulley\n01 Darth Vader\n1250 Winnie the Pooh (floqué)\n1744 Stitch with Voodoo Chart (Chase) · 1744 Stitch with Voodoo Chart (Chase)\n1331 Bell in Lantern\n2-pack Simon & Lea (sans numéro)',idx);
+ assert.equal(b[0].match.item.name,'Lady With Puppy');assert.equal(b[1].match,null,'SE: no guess');assert.equal(b[2].match.item.number,'1','01 = 1');
+ assert.equal(b[3].match.item.name,'Winnie the Pooh [Flocked]','the variant you named');assert.equal(b[4].match,null,'1744 Groot is not a Stitch');
+ assert.ok(b[5].mine);assert.equal(b[5].include,false,'already owned');assert.equal(b[6].include,false,'no number: unticked');
+ let n=0;c.genId=()=> 'b'+(++n);c.adoptRemotePhoto=()=>{};
+ const res=c.addBatchPops(b,'owned');assert.deepEqual(plain(res),{added:5,skipped:0});
+ const by=k=>c.state.pops.find(p=>p.name===k);
+ assert.equal(by('Lady With Puppy').photoUrl,'https://x/l.png');assert.equal(by('Sulley').number,'SE');assert.equal(by('Stitch with Voodoo Chart').note,'Chase · En double (×2)');
+ assert.equal(by('Winnie the Pooh [Flocked]').note,'floqué');assert.equal(c.state.pops.length,6);
+ assert.deepEqual(plain(c.addBatchPops(b,'owned')),{added:0,skipped:5},'running it twice adds nothing');
+});
