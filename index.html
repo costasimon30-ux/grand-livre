@@ -765,7 +765,9 @@ var state = {
   payDismissed:'',        /* rappel « jour de paie » déjà écarté pour cette paie */
   txPreset:null,          /* pré-remplissage ponctuel du formulaire de transaction */
   txMonth:null,           /* mois affiché dans Transactions : null = mois en cours, 'all' = tous */
-  reportSeen:''           /* dernier bilan du mois fermé (AAAA-MM), sur cet appareil */
+  reportSeen:'',          /* dernier bilan du mois fermé (AAAA-MM), sur cet appareil */
+  funkodex:false,         /* compléter la recherche de Pop avec le catalogue FunkoDex téléchargé */
+  funkodexInfo:null       /* {version, count, fetchedAt, checkedAt, error} */
 };
 var armed = new Set();
 
@@ -3397,6 +3399,9 @@ function renderPopsPage(){
   renderPopForm();
   renderPopList();
   renderPopSuggest();
+  if(funkodexDue() && navigator.onLine) refreshFunkodex(false).then(function(changed){
+    if(changed && state.page==='pops' && state.popFilters.search.trim()) searchPopSuggestions(state.popFilters.search);
+  });
   if(state.popFilters.search.trim()) searchPopSuggestions(state.popFilters.search);
 }
 function renderPopSummary(){
@@ -3588,13 +3593,136 @@ var suggest = {
 };
 /* Format 2 : [nom, licence, image, numéro, année, note, code-barres], les champs
    vides de fin de ligne étant omis. Le format 1 n'avait que les trois premiers. */
-function catalogIndex(data){
+function catalogIndex(data, source){
   return (data.items||[]).map(function(r){
-    return {name:r[0], series:r[1]||'', image:r[2] ? data.imageBase+r[2] : '', source:'Catalogue',
+    return {name:r[0], series:r[1]||'', image:r[2] ? data.imageBase+r[2] : '', source:source||'Catalogue',
             number:r[3]||'', year:r[4]||'', note:r[5]||'', upc:r[6]||'',
             key:' '+normalizeSearch(r[0]+' '+(r[1]||''))+' '};
   });
 }
+/* ---------- catalogue FunkoDex (en ligne, facultatif) ----------
+   Le catalogue communautaire de l'appli FunkoDex (github.com/celticht32/
+   funko-upc-community), plus complet et mis à jour chaque mois. Il est
+   téléchargé et gardé sur CET appareil seulement (IndexedDB), jamais copié
+   dans le dépôt : son auteur n'a pas encore indiqué de licence, une demande
+   est en cours. On vérifie l'empreinte SHA-256 annoncée avant de l'utiliser. */
+var FUNKODEX_BASE = 'https://raw.githubusercontent.com/celticht32/funko-upc-community/main/';
+var FUNKODEX_DB = 'grand-livre-funkodex', FUNKODEX_RECHECK_DAYS = 30;
+function funkodexStore(mode, fn){
+  return new Promise(function(resolve, reject){
+    if(typeof indexedDB==='undefined') return reject(new Error('IndexedDB indisponible'));
+    var req = indexedDB.open(FUNKODEX_DB, 1);
+    req.onupgradeneeded = function(){ req.result.createObjectStore('kv'); };
+    req.onerror = function(){ reject(req.error); };
+    req.onsuccess = function(){
+      var db = req.result, tx = db.transaction('kv', mode), r = fn(tx.objectStore('kv'));
+      tx.oncomplete = function(){ db.close(); resolve(r.result); };
+      tx.onerror = tx.onabort = function(){ db.close(); reject(tx.error); };
+    };
+  });
+}
+function funkodexLoad(){ return funkodexStore('readonly', function(st){ return st.get('catalog'); }); }
+function funkodexSave(v){ return funkodexStore('readwrite', function(st){ return st.put(v, 'catalog'); }); }
+function funkodexClear(){ return funkodexStore('readwrite', function(st){ return st.delete('catalog'); }); }
+function decodeEntities(t){ return String(t||'').replace(/&amp;/g,'&').replace(/&#39;|&apos;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>'); }
+/* Une fiche FunkoDex → ligne au format 2 [nom, licence, image, numéro, année, note, code-barres],
+   avec les mêmes règles que tools/build-pop-catalog.py. */
+function funkodexRows(list){
+  var out = [], seen = Object.create(null);
+  (list||[]).forEach(function(x){
+    if(!x || typeof x!=='object') return;
+    var title = decodeEntities(x.title).replace(/\s+/g,' ').trim().slice(0,80);
+    if(!title || /protector|display case|hard stack|pop protector/i.test(title)) return;
+    var num = String(x.funkoNumber||'').trim().replace(/^#/,'');
+    if(!/^\d{1,4}$/.test(num)) num = '';
+    var key = normalizeSearch(title)+'|'+num;
+    if(seen[key]) return; seen[key] = 1;
+    var lic = String(x.pcSeries||x.franchiseSuggestion||'').trim();
+    if(!lic){ var cat = String(x.category||'').trim(); lic = cat.indexOf('Pop! ')===0 ? cat.slice(5) : cat; }
+    var img = [x.imageUrl, x.funkoPrimaryImage].filter(function(u){ return validPhotoUrl(u); })[0] || '';
+    var year = String(x.releaseDate||'').slice(0,4); if(!/^20[0-2]\d$/.test(year)) year = '';
+    var notes = []; if(x.isChase) notes.push('Chase');
+    var shop = String(x.exclusiveRetailer||'').trim();
+    if(shop && shop.toLowerCase()!=='exclusive') notes.push('Exclusivité '+shop); else if(shop || x.isExclusive) notes.push('Exclusivité');
+    var upc = String(x.upc||'').trim(); if(!/^\d{12,13}$/.test(upc)) upc = '';
+    var row = [title, decodeEntities(lic).slice(0,60), img, num, year, notes.join(' · ').slice(0,120), upc];
+    while(row.length && row[row.length-1]==='') row.pop();
+    out.push(row);
+  });
+  return out;
+}
+/* Ajoute au catalogue intégré les fiches FunkoDex qu'il n'a pas (même nom et même numéro). */
+function mergeCatalogIndex(base, extra){
+  var have = Object.create(null);
+  base.forEach(function(i){ have[normalizeSearch(i.name)+'|'+i.number] = 1; });
+  return base.concat(extra.filter(function(i){ return !have[normalizeSearch(i.name)+'|'+i.number]; }));
+}
+function sha256Hex(buf){
+  return crypto.subtle.digest('SHA-256', buf).then(function(h){
+    return Array.from(new Uint8Array(h)).map(function(b){ return b.toString(16).padStart(2,'0'); }).join('');
+  });
+}
+function saveFunkodexInfo(patch){
+  state.funkodexInfo = Object.assign({}, state.funkodexInfo||{}, patch);
+  saveUiPrefs();
+}
+/* Vérifie la version publiée ; ne télécharge (≈ 2 Mo) que si elle a changé. */
+var funkodexBusy = null;
+function refreshFunkodex(force){
+  if(!state.funkodex) return Promise.resolve(false);
+  if(funkodexBusy) return funkodexBusy;
+  if(typeof DecompressionStream==='undefined' || !window.crypto || !crypto.subtle){
+    saveFunkodexInfo({error:'Cet appareil ne sait pas décompresser le catalogue (iOS 16.4 ou plus récent requis).'});
+    return Promise.resolve(false);
+  }
+  var info = state.funkodexInfo||{};
+  funkodexBusy = fetch(FUNKODEX_BASE+'manifest.json', {cache:'no-store', credentials:'omit'}).then(function(res){
+    if(!res.ok) throw new Error('manifeste indisponible ('+res.status+')');
+    return res.json();
+  }).then(function(man){
+    if(!man || typeof man.sha256!=='string' || !man.catalogVersion) throw new Error('manifeste illisible');
+    if(!force && info.version===man.catalogVersion && info.count){ saveFunkodexInfo({checkedAt:new Date().toISOString(), error:''}); return false; }
+    return fetch(FUNKODEX_BASE+'funko_catalog_master.json.gz', {cache:'no-store', credentials:'omit'}).then(function(res){
+      if(!res.ok) throw new Error('catalogue indisponible ('+res.status+')');
+      return res.arrayBuffer();
+    }).then(function(buf){
+      return sha256Hex(buf).then(function(hex){
+        if(hex!==man.sha256.toLowerCase()) throw new Error('empreinte incorrecte : fichier refusé');
+        var stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return new Response(stream).text();
+      });
+    }).then(function(text){
+      var list = JSON.parse(text);
+      if(!Array.isArray(list) || list.length < 1000) throw new Error('catalogue trop court');
+      var rows = funkodexRows(list);
+      return funkodexSave({version:man.catalogVersion, items:rows}).then(function(){
+        saveFunkodexInfo({version:man.catalogVersion, count:rows.length, fetchedAt:new Date().toISOString(), checkedAt:new Date().toISOString(), error:''});
+        suggest.catalogPromise = null; suggest.catalogIndex = null; licenceCache = null;
+        return true;
+      });
+    });
+  }).catch(function(err){
+    saveFunkodexInfo({error:(err && err.message) || 'erreur inconnue'});
+    return false;
+  }).then(function(changed){ funkodexBusy = null; return changed; });
+  return funkodexBusy;
+}
+function funkodexDue(){
+  var info = state.funkodexInfo||{};
+  if(!state.funkodex) return false;
+  if(!info.count) return true;
+  var last = Date.parse(info.checkedAt||'');
+  return !isFinite(last) || (Date.now()-last) > FUNKODEX_RECHECK_DAYS*86400000;
+}
+function funkodexStatusHTML(){
+  var info = state.funkodexInfo||{};
+  if(!state.funkodex) return '';
+  if(funkodexBusy) return '<p class="faint small" style="margin:8px 0 0;">Téléchargement du catalogue FunkoDex…</p>';
+  var line = info.count ? 'Catalogue FunkoDex '+escapeHtml(info.version||'')+' · '+info.count.toLocaleString('fr-FR')+' Pop · téléchargé le '+escapeHtml(fullTime(info.fetchedAt||''))+'.' : 'Pas encore téléchargé.';
+  return '<p class="faint small" style="margin:8px 0 0;">'+line+'</p>'+
+    (info.error ? '<p class="small" style="margin:4px 0 0;color:var(--clay);">'+escapeHtml(info.error)+'</p>' : '');
+}
+
 /* Un mot fait de chiffres vaut pour le numéro de la Pop, ou pour un mot entier
    du nom (« 2049 », « 13 »), jamais pour un morceau de mot. */
 function catalogWordMatches(item, w){
@@ -3632,8 +3760,14 @@ function loadCatalog(){
       if(!res.ok) throw new Error('catalogue introuvable ('+res.status+')');
       return res.json();
     }).then(function(data){
-      suggest.catalogIndex = catalogIndex(data);
-      return suggest.catalogIndex;
+      var base = catalogIndex(data);
+      if(!state.funkodex) return base;
+      return funkodexLoad().then(function(stored){
+        return stored && stored.items ? mergeCatalogIndex(base, catalogIndex({imageBase:'', items:stored.items}, 'FunkoDex')) : base;
+      }, function(){ return base; });
+    }).then(function(index){
+      suggest.catalogIndex = index;
+      return index;
     });
     suggest.catalogPromise.catch(function(){ suggest.catalogPromise = null; });
   }
@@ -3951,7 +4085,12 @@ function renderSettingsPage(){
     '</div>'+
     '<div class="card card-pad settings-section">'+
       '<h3>Recherche de Pop en ligne</h3>'+
-      '<p class="lead">La recherche de l’onglet Collection Pop puise dans un catalogue intégré : plus de 21 000 Pop, cherchables par nom, licence, numéro ou code-barres, avec les sorties jusqu’à 2025. Facultatif : un relais eBay ajoute les toutes dernières sorties. Son adresse reste sur cet appareil, à coller sur chacun.</p>'+
+      '<p class="lead">La recherche de l’onglet Collection Pop puise dans un catalogue intégré : plus de 21 000 Pop, cherchables par nom, licence, numéro ou code-barres, avec les sorties jusqu’à début 2025.</p>'+
+      '<label class="check-row"><input type="checkbox" id="funkodex-on"'+(state.funkodex?' checked':'')+'> Compléter avec le catalogue FunkoDex (en ligne, plus récent)</label>'+
+      '<p class="faint small" style="margin:0;">Plus de 26 000 Pop, mises à jour chaque mois, téléchargées sur cet appareil uniquement (≈ 2 Mo, vérifiées une fois par mois). Source : github.com/celticht32/funko-upc-community. Son auteur n’a pas encore indiqué de licence : une demande est en cours, en attendant ce n’est que pour ton usage personnel.</p>'+
+      '<div id="funkodex-status">'+funkodexStatusHTML()+'</div>'+
+      (state.funkodex ? '<div class="form-actions" style="margin-top:10px;"><button type="button" class="btn btn-ghost btn-sm" data-act="funkodex-refresh">Mettre à jour maintenant</button></div>' : '')+
+      '<p class="faint small" style="margin:14px 0 8px;">Facultatif : un relais eBay ajoute les toutes dernières sorties. Son adresse reste sur cet appareil, à coller sur chacun.</p>'+
       '<form id="pop-relay-form" class="form-actions" style="align-items:flex-end;">'+
         '<div class="field" style="flex:1 1 320px;margin:0;"><label for="pr-relay">Adresse du relais eBay</label>'+
           '<input id="pr-relay" name="relay" type="url" autocapitalize="none" autocorrect="off" spellcheck="false" value="'+escapeHtml(state.popRelay)+'" placeholder="https://grand-livre-pop.ton-compte.workers.dev"></div>'+
@@ -4213,6 +4352,8 @@ function loadUiPrefs(){
       if(Number.isInteger(u.payDay) && u.payDay>=0 && u.payDay<=31) state.payDay = u.payDay;
       if(typeof u.payDismissed==='string') state.payDismissed = u.payDismissed;
       if(typeof u.reportSeen==='string') state.reportSeen = u.reportSeen;
+      state.funkodex = u.funkodex===true;
+      if(u.funkodexInfo && typeof u.funkodexInfo==='object') state.funkodexInfo = u.funkodexInfo;
       if(Array.isArray(u.subsIgnored)) state.subsIgnored = u.subsIgnored.filter(function(k){ return typeof k==='string'; }).slice(0,200);
     }
   }catch(err){}
@@ -4265,7 +4406,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -4894,6 +5035,10 @@ function handleAction(btn, act){
   else if(act==='toggle-pop-form'){ if(state.showPopForm){ closePopForm(); } else { openPopForm(null, null); } }
   else if(act==='edit-pop'){ openPopForm(btn.getAttribute('data-id'), null); }
   else if(act==='pop-add-from-search'){ var tp = parsePopQuery(state.popFilters.search); openPopForm(null, tp && tp.name ? {number:tp.number, name:tp.name, series:tp.series} : prefillFromSearch(state.popFilters.search)); }
+  else if(act==='funkodex-refresh'){
+    var fr = refreshFunkodex(true); renderSettingsPage();
+    fr.then(function(ok){ if(state.page==='settings') renderSettingsPage(); var i = state.funkodexInfo||{}; showToast(ok ? 'Catalogue FunkoDex à jour : '+(i.count||0).toLocaleString('fr-FR')+' Pop.' : (i.error ? 'Catalogue FunkoDex : '+i.error : 'Catalogue FunkoDex déjà à jour.'), !ok && !!i.error); });
+  }
   else if(act==='pop-last-close'){ state.lastPopId = null; renderPopSuggest(); }
   else if(act==='pop-paste-photo' || act==='pf-paste-photo'){
     var ppid = btn.getAttribute('data-id');
@@ -5059,6 +5204,19 @@ document.addEventListener('change', function(e){
     }).catch(function(err){ showToast('Impossible d’utiliser cette photo : '+err.message, true); });
   }
   if(e.target.id==='reset-downloaded') updateResetButton();
+  if(e.target.id==='funkodex-on'){
+    state.funkodex = !!e.target.checked;
+    saveUiPrefs();
+    suggest.catalogPromise = null; suggest.catalogIndex = null; licenceCache = null;
+    if(state.funkodex){
+      showToast('Téléchargement du catalogue FunkoDex…');
+      var fdp = refreshFunkodex(true); renderSettingsPage();
+      fdp.then(function(ok){ if(state.page==='settings') renderSettingsPage(); var i = state.funkodexInfo||{}; showToast(ok ? 'Catalogue FunkoDex prêt : '+(i.count||0).toLocaleString('fr-FR')+' Pop.' : 'Catalogue FunkoDex : '+(i.error||'rien de nouveau.'), !ok && !!i.error); });
+    } else {
+      funkodexClear().catch(function(){}); saveFunkodexInfo({version:'', count:0, fetchedAt:'', checkedAt:'', error:''});
+      renderSettingsPage(); showToast('Catalogue FunkoDex retiré de cet appareil.');
+    }
+  }
   if(e.target.id==='siri-on'){
     sync.siri = !!e.target.checked; sync.siriLast = ''; saveSyncSettings();
     if(sync.siri) writeSiriSummary();
