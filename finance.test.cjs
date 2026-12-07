@@ -509,3 +509,10 @@ test('a Pop missing from the catalogue is understood from what was typed',()=>{
  let n=0;c.genId=()=> 'q'+(++n);c.adoptRemotePhoto=()=>{};
  assert.equal(c.quickAddPop(c.parsePopQuery('pokemon 884 espeon pastel'),'wanted'),'added');assert.equal(c.state.pops[1].name,'Espeon Pastel');assert.equal(c.state.pops[1].series,'Pokemon');
 });
+test('a Pop gets its photo afterwards: pasted image address, and the official search link',()=>{
+ const c=setup();let n=0;c.genId=()=> 'p'+(++n);const adopted=[];c.adoptRemotePhoto=(id,url)=>adopted.push([id,url]);
+ assert.equal(c.quickAddPop(c.parsePopQuery('884 espeon'),'owned'),'added');assert.equal(c.state.lastPopId,'p1');
+ assert.equal(c.setPopPhotoUrl('p1','pas une adresse'),false);assert.equal(c.state.pops[0].photoUrl,undefined);
+ assert.equal(c.setPopPhotoUrl('p1',' https://example.com/espeon.png '),true);assert.equal(c.state.pops[0].photoUrl,'https://example.com/espeon.png');assert.deepEqual(adopted,[['p1','https://example.com/espeon.png']]);
+ assert.equal(c.funkoSearchUrl('Espeon Pastel Pokemon'),'https://funko.com/search?q=Espeon%20Pastel%20Pokemon');
+});
