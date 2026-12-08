@@ -651,3 +651,17 @@ test('credits: a schedule with insurance, deferred months (REP) and yearly total
  c.materializeLoans('2026-07-10');const made=c.state.transactions.filter(t=>t.loanId==='X');assert.equal(made.length,5,'no expense for the two deferred months');assert.ok(made.every(t=>t.amount>0));
  assert.doesNotThrow(()=>c.validatePayload(plain({...c.dataPayload(),loans:[{...loan,updatedAt:1}]}),true));
 });
+test('credits: the last instalment with an empty remaining cell and the catch-up rows of deferred months are read',()=>{
+ const c=setup();const fr=n=>n.toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,' ');
+ const base=c.computeLoanSchedule(900,6,6,'2026-01-10');let text='',rep=0;const pays=[];
+ base.forEach((r,i)=>{const deferred=i===1||i===3;const pay=Math.round((r[1]+3)*100)/100;pays.push(pay);if(deferred)rep=Math.round((rep+pay)*100)/100;
+  const last=i===base.length-1;
+  text+=(deferred?'REP':'00'+(i+1))+'\n'+r[0].slice(8,10)+'/'+r[0].slice(5,7)+'/'+r[0].slice(0,4)+'\n'+(deferred?'':fr(pay)+'\n')+fr(r[2])+'\n'+fr(r[3])+'\n3,00\n'+(last?'':fr(r[4])+'\n')+(rep?fr(rep)+'\n':'');});
+ // two catch-up months after the capital is repaid, with a yearly total in between
+ text+='10/07/2026\n'+fr(pays[1])+'\n'+fr(rep-pays[1])+'\nTOTAL DES INTERETS DE L\'ANNEE 2026 :\n'+fr(12.34)+'\n10/08/2026\n'+fr(pays[3])+'\n';
+ const rows=plain(c.parseLoanText(text).rows);
+ assert.equal(rows.length,8);assert.equal(rows[5][4],0,'empty remaining cell = 0');assert.equal(rows[5][6],rep,'and the next number is the deferred total');
+ assert.deepEqual(rows[6],['2026-07-10',pays[1],0,0,0,0,Math.round((rep-pays[1])*100)/100]);assert.deepEqual(rows[7],['2026-08-10',pays[3],0,0,0,0,0]);
+ const st=c.loanStatus({principal:900,schedule:rows},'2026-06-15');
+ assert.equal(st.capitalLeft,0);assert.equal(st.remainingToPay,Math.round((pays[1]+pays[3])*100)/100,'the catch-up payments are what is left, counted once');assert.equal(st.next,'2026-07-10');assert.equal(st.end,'2026-08-10');
+});

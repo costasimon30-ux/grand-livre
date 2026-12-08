@@ -2110,29 +2110,40 @@ function parseLoanText(text){
     {pay:null, cap:0, int:1, rem:2}               /* mois reporté, sans assurance */
   ];
   function pick(n){
-    var best = null, bestScore = -1;
+    var best = null, bestScore = -1, chainKnown = isFinite(prevRem);
+    function consider(c, score){ if(score > bestScore){ bestScore = score; best = c; } }
     LAYOUTS.forEach(function(L, li){
       var need = Math.max(L.cap, L.int, L.rem, L.ins===undefined?0:L.ins, L.pay===null?0:L.pay);
       if(n.length <= need) return;
       var cap = n[L.cap], intr = n[L.int], rem = n[L.rem], ins = L.ins===undefined ? 0 : n[L.ins];
       var pay = L.pay===null ? 0 : n[L.pay];
+      var payOk = L.pay!==null && near(pay, cap+intr+ins);
       var score = 0;
-      if(L.pay!==null && near(pay, cap+intr+ins)) score += 3;
-      if(isFinite(prevRem) && near(prevRem-cap, rem)) score += 3;
-      if(L.pay===null && !(isFinite(prevRem) && near(prevRem-cap, rem))) score -= 2;
+      if(payOk) score += 3;
+      if(chainKnown && near(prevRem-cap, rem)) score += 3;
+      if(L.pay===null && !(chainKnown && near(prevRem-cap, rem))) score -= 2;
       /* à égalité, la disposition qui utilise le plus de colonnes */
       score += (L.ins!==undefined ? 0.2 : 0) + (L.pay!==null ? 0.1 : 0) - li*0.001;
       if(L.rep===undefined && n.length > need+1) score -= 0.5;
-      if(score > bestScore){ bestScore = score; best = {pay:pay, cap:cap, int:intr, ins:ins, rem:rem, rep:L.rep!==undefined && n.length>L.rep ? n[L.rep] : 0}; }
+      consider({pay:pay, cap:cap, int:intr, ins:ins, rem:rem, rep:L.rep!==undefined && n.length>L.rep ? n[L.rep] : 0}, score);
+      /* dernière échéance : la case « capital restant dû » est vide (0 €),
+         le nombre suivant est alors le cumul des mensualités reportées */
+      if(L.rem>0 && chainKnown && near(prevRem-cap, 0) && (L.pay===null || payOk)){
+        consider({pay:pay, cap:cap, int:intr, ins:ins, rem:0, rep:n.length>L.rem ? n[L.rem] : 0}, 6.05 + (L.ins!==undefined ? 0.2 : 0) - li*0.001);
+      }
     });
-    return bestScore >= 3 || (!isFinite(prevRem) && best && n.length>=4) ? best : null;
+    /* après la fin du capital : lignes de rattrapage des mensualités reportées,
+       avec seulement la mensualité (et le cumul reporté qui baisse) */
+    if(n.length>=1 && n.length<=2 && n[0]>0 && chainKnown && near(prevRem, 0)) consider({pay:n[0], cap:0, int:0, ins:0, rem:0, rep:n.length>1 ? n[1] : 0}, 6.5);
+    return bestScore >= 3 || (!chainKnown && best && n.length>=4) ? best : null;
   }
   function flush(){
     if(!cur) return;
     var b = pick(cur.nums);
     if(b){
       var row = [cur.date, b.pay, b.cap, b.int, b.rem];
-      if(b.ins || b.rep){ row.push(b.ins||0); if(b.rep) row.push(b.rep); }
+      var afterCapital = b.cap===0 && b.rem===0 && b.pay>0;
+      if(b.ins || b.rep || afterCapital){ row.push(b.ins||0); row.push(b.rep||0); }
       out.rows.push(row);
       prevRem = b.rem;
     }
@@ -2310,7 +2321,7 @@ function loanCardHTML(loan){
       (s2.insuranceTotal ? '<div><span class="hero-label">Assurance restante</span><span class="mono">'+fmtMoney(s2.insuranceLeft)+'</span></div>'+
         '<div><span class="hero-label">Assurance totale</span><span class="mono">'+fmtMoney(s2.insuranceTotal)+'</span></div>' : '')+
     '</div>'+
-    (s2.deferred ? '<p class="loan-deferred">'+s2.deferredCount+' mensualité'+(s2.deferredCount>1?'s':'')+' reportée'+(s2.deferredCount>1?'s':'')+' : '+fmtMoney(s2.deferred)+' à régler plus tard'+(((loan.schedule||[]).slice(-1)[0]||[])[6] ? ' (compté dans le reste à payer)' : '')+'.</p>' : '')+
+    (s2.deferred ? '<p class="loan-deferred">'+s2.deferredCount+' mensualité'+(s2.deferredCount>1?'s':'')+' reportée'+(s2.deferredCount>1?'s':'')+' : '+fmtMoney(s2.deferred)+' encore à régler'+(((loan.schedule||[]).slice(-1)[0]||[])[6] ? ' (compté dans le reste à payer)' : ', rattrapé'+(s2.deferredCount>1?'es':'e')+' par les dernières mensualités, jusqu’au '+fmtDate(s2.end))+'.</p>' : '')+
     '<p class="faint small" style="margin:10px 0 0;">'+(s2.next ? 'Prochaine échéance le '+fmtDate(s2.next)+(acc && loan.recordDay===1 ? ', comptée sur '+escapeHtml(acc.name)+' le '+fmtDate(loanRecordDate(loan, s2.next)) : '')+' · dernière le '+fmtDate(s2.end)+'. ' : '')+'</p>'+
     (s2.done ? '' : '<div class="loan-rec">'+
       '<select data-loan-account="'+loan.id+'" aria-label="Compte des mensualités">'+
