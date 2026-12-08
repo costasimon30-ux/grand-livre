@@ -385,6 +385,9 @@
   .loan-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:12px 0 8px;}
   .loan-big{font-size:30px;font-weight:800;color:var(--clay);}
   .loan-split{flex-basis:100%;}
+  .loan-defs{list-style:none;margin:10px 0 0;padding:0;}
+  .loan-defs li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;}
+  .loan-defer-form{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:12px;}
   .loan-done{margin:12px 0 8px;font-weight:800;color:var(--forest);}
   .loan-track{height:8px;border-radius:8px;margin-bottom:14px;}
   .loan-track .bar-fill{background:var(--forest);border-radius:8px;}
@@ -1002,6 +1005,8 @@ function validatePayload(input, checkReferences){
     if(!text(l.name)||!l.name.trim()||!money(l.principal,true)||!Array.isArray(l.schedule)||!l.schedule.length||l.schedule.length>600) fail('crédit incorrect.');
     l.schedule.forEach(function(r){ if(!Array.isArray(r)||r.length>7||!validDate(r[0])||[1,2,3,4].some(function(i){ return !money(r[i],false); })||(r.length>5&&!money(r[5],false))||(r.length>6&&!money(r[6],false))) fail('échéancier de crédit incorrect.'); });
     if((l.rate!==undefined&&!money(l.rate,false))||(l.months!==undefined&&!Number.isInteger(l.months))||(l.fundsDate!==undefined&&l.fundsDate!==''&&!validDate(l.fundsDate))||(l.accountId!==undefined&&!id(l.accountId))||(l.recordFrom!==undefined&&!validDate(l.recordFrom))||(l.recordDay!==undefined&&l.recordDay!==1)) fail('crédit incorrect.');
+    if(l.deferrals!==undefined&&(!Array.isArray(l.deferrals)||l.deferrals.length>120||l.deferrals.some(function(x){ return !object(x)||!validDate(x.date)||!money(x.pay,true)||!money(x.fee,false)||x.fee<0; }))) fail('report de mensualité incorrect.');
+    if(l.txRev!==undefined&&(!object(l.txRev)||Object.keys(l.txRev).some(function(k){ return !validDate(k)||!Number.isInteger(l.txRev[k])||l.txRev[k]<1; }))) fail('crédit incorrect.');
   });
   data.debts.forEach(function(d){
     if(!['debt','repay'].includes(d.type)||!money(d.amount,true)||!validDate(d.date)||(d.label!==undefined&&!text(d.label))||(d.txId!==undefined&&!id(d.txId))) fail('ligne « ce que je dois » incorrecte.');
@@ -2208,11 +2213,14 @@ function loanStatus(loan, today){
      l'échéancier finit sans les rattraper, elles restent à payer en plus */
   var deferred = last && last[6] ? last[6] : 0, tail = rows.length ? (rows[rows.length-1][6]||0) : 0;
   var rest1 = sum(rest,1);
+  var fees = (loan.deferrals||[]).reduce(function(s,d){ return s+cents(d.fee||0); },0)/100;
+  var feesLeft = (loan.deferrals||[]).reduce(function(s,d){ return s+(d.date>today ? cents(d.fee||0) : 0); },0)/100;
   return {
+    fees:fees, feesLeft:feesLeft,
     deferred:deferred, deferredCount:paid.filter(function(r){ return !(r[1]>0); }).length,
     insuranceTotal:sum(rows,5), insuranceLeft:sum(rest,5),
     count:rows.length, paidCount:paid.length, restCount:rest.length,
-    paid:sum(paid,1), remainingToPay:Math.round((rest1+tail)*100)/100, capitalLeft:last ? last[4] : loan.principal,
+    paid:sum(paid,1), remainingToPay:Math.round((rest1+tail+feesLeft)*100)/100, capitalLeft:last ? last[4] : loan.principal,
     owedLeft:Math.round(((last ? last[4] : loan.principal)+deferred)*100)/100,
     interestTotal:sum(rows,3), interestLeft:sum(rest,3), totalCost:sum(rows,1),
     payment:dues.length ? dues[0][1] : (rows.length ? rows[rows.length-1][1] : 0),
@@ -2221,7 +2229,8 @@ function loanStatus(loan, today){
   };
 }
 /* Dépenses des mensualités, si le crédit est relié à un compte. */
-function loanTxId(loan, date){ return 'loan_'+loan.id+'_'+date; }
+function loanTxId(loan, date){ var n = loan.txRev && loan.txRev[date]; return 'loan_'+loan.id+'_'+date+(n ? '_r'+n : ''); }
+function loanFeeTxId(loan, date){ return 'loan_'+loan.id+'_fee_'+date; }
 /* Le jour où la mensualité compte sur le compte : celui de l'échéance, ou le
    1er du mois si tu préfères voir tout de suite ce qu'il te reste. */
 function loanRecordDate(loan, due){ return loan.recordDay===1 ? due.slice(0,8)+'01' : due; }
@@ -2236,6 +2245,14 @@ function materializeLoans(today){
       if(tombs('transactions')[txid] || state.transactions.some(function(t){ return t.id===txid; })) return;
       state.transactions.push(stamp({id:txid, accountId:loan.accountId, type:'expense', amount:r[1], category:'Crédit',
         date:on, note:'Mensualité '+loan.name, loanId:loan.id, createdAt:new Date().toISOString()}));
+      created = true;
+    });
+    (loan.deferrals||[]).forEach(function(d){
+      var on = loanRecordDate(loan, d.date), fid = loanFeeTxId(loan, d.date);
+      if(!(d.fee>0) || on>today || d.date<loan.recordFrom) return;
+      if(tombs('transactions')[fid] || state.transactions.some(function(t){ return t.id===fid; })) return;
+      state.transactions.push(stamp({id:fid, accountId:loan.accountId, type:'expense', amount:d.fee, category:'Crédit',
+        date:on, note:'Frais de report '+loan.name, loanId:loan.id, createdAt:new Date().toISOString()}));
       created = true;
     });
   });
@@ -2307,6 +2324,71 @@ function deleteLoan(id){
   state.loans = state.loans.filter(function(l){ return l.id!==id; });
   return persist();
 }
+/* « J'ai reporté la mensualité du mois » : la prochaine échéance devient un
+   mois reporté (sans prélèvement), son montant s'ajoute aux mensualités
+   reportées et se rattrape après la dernière échéance, comme le font les
+   banques. Les frais de report éventuels sont une dépense à part. L'app ne
+   contacte jamais la banque : c'est un suivi, le report se demande chez elle. */
+function loanDeferrable(loan, today){
+  today = today || todayStr();
+  var rows = loan.schedule||[];
+  for(var i=0;i<rows.length;i++){ if(rows[i][0]>today && rows[i][1]>0 && rows[i][2]>0) return i; }
+  return -1;
+}
+function stripCatchUp(rows, from){
+  return rows.filter(function(x, j){ return !(j>from && x[1]>0 && !(x[2]>0) && !(x[4]>0.005)); });
+}
+function shiftDeferred(rows, from, delta){
+  rows.forEach(function(x, j){ if(j>=from){ while(x.length<7) x.push(0); x[6] = Math.max(0, Math.round((x[6]+delta)*100)/100); } });
+}
+function deferLoanPayment(id, fee, today){
+  today = today || todayStr();
+  var loan = (state.loans||[]).find(function(l){ return l.id===id; });
+  if(!loan) return false;
+  fee = fee===undefined || fee==='' ? 0 : Math.round(Number(fee)*100)/100;
+  if(!isFinite(fee) || fee<0 || fee>100000) return false;
+  var i = loanDeferrable(loan, today);
+  if(i<0) return false;
+  var rows = loan.schedule.map(function(r){ return r.slice(); }), date = rows[i][0], pay = rows[i][1];
+  rows = stripCatchUp(rows, i);
+  shiftDeferred(rows, i, pay);
+  rows[i][1] = 0;
+  loan.schedule = withCatchUp(rows).rows; loan.months = loan.schedule.length;
+  loan.deferrals = (loan.deferrals||[]).concat([{date:date, pay:pay, fee:fee}]);
+  var txid = loanTxId(loan, date);
+  if(state.transactions.some(function(t){ return t.id===txid; })){ markDeleted('transactions', txid); state.transactions = state.transactions.filter(function(t){ return t.id!==txid; }); }
+  stamp(loan);
+  var ok = persist();
+  materializeLoans(today);
+  return ok ? date : false;
+}
+function undoLoanDeferral(id, date, today){
+  today = today || todayStr();
+  var loan = (state.loans||[]).find(function(l){ return l.id===id; });
+  var d = loan && (loan.deferrals||[]).find(function(x){ return x.date===date; });
+  if(!d) return false;
+  var rows = loan.schedule.map(function(r){ return r.slice(); }), i = -1;
+  rows.forEach(function(r, j){ if(r[0]===date && !(r[1]>0)) i = j; });
+  if(i>=0){
+    rows = stripCatchUp(rows, i);
+    shiftDeferred(rows, i, -d.pay);
+    rows[i][1] = d.pay;
+    rows = withCatchUp(rows).rows;
+    /* les lignes sans assurance ni report reprennent leur forme courte */
+    rows.forEach(function(r){ if(r.length===7 && !(r[6]>0) && !(r[5]>0) && r[2]>0){ r.length = 5; } });
+    loan.schedule = rows; loan.months = rows.length;
+  }
+  loan.deferrals = loan.deferrals.filter(function(x){ return x!==d; });
+  if(!loan.deferrals.length) delete loan.deferrals;
+  /* la mensualité revient : nouvel identifiant si l'ancienne a été supprimée */
+  if(tombs('transactions')[loanTxId(loan, date)]){ loan.txRev = loan.txRev||{}; loan.txRev[date] = (loan.txRev[date]||0)+1; }
+  var fid = loanFeeTxId(loan, date);
+  if(state.transactions.some(function(t){ return t.id===fid; })){ markDeleted('transactions', fid); state.transactions = state.transactions.filter(function(t){ return t.id!==fid; }); }
+  stamp(loan);
+  var ok = persist();
+  materializeLoans(today);
+  return ok;
+}
 function loansSummary(today){
   var active = (state.loans||[]).filter(function(l){ return !loanStatus(l, today).done; });
   if(!active.length) return null;
@@ -2345,6 +2427,7 @@ function loanCardHTML(loan){
     '</div>'+
     (s2.deferred ? '<p class="loan-deferred">'+s2.deferredCount+' mensualité'+(s2.deferredCount>1?'s':'')+' reportée'+(s2.deferredCount>1?'s':'')+' : '+fmtMoney(s2.deferred)+' encore à régler'+(((loan.schedule||[]).slice(-1)[0]||[])[6] ? ' (compté dans le reste à payer)' : ', rattrapé'+(s2.deferredCount>1?'es':'e')+' par les dernières mensualités, jusqu’au '+fmtDate(s2.end))+'.</p>' : '')+
     '<p class="faint small" style="margin:10px 0 0;">'+(s2.next ? 'Prochaine échéance le '+fmtDate(s2.next)+(acc && loan.recordDay===1 ? ', comptée sur '+escapeHtml(acc.name)+' le '+fmtDate(loanRecordDate(loan, s2.next)) : '')+' · dernière le '+fmtDate(s2.end)+'. ' : '')+'</p>'+
+    loanDeferHTML(loan, s2, acc)+
     (s2.done ? '' : '<div class="loan-rec">'+
       '<select data-loan-account="'+loan.id+'" aria-label="Compte des mensualités">'+
         '<option value="">Mensualités non enregistrées</option>'+
@@ -2358,6 +2441,23 @@ function loanCardHTML(loan){
         return '<tr class="'+(r[0]<=today?'paid':'')+'"><td class="mono small">'+fmtDate(r[0])+'</td><td class="mono">'+(r[1]>0 ? fmtMoney(r[1]) : '<span class="loan-rep">reportée</span>')+'</td><td class="mono">'+fmtMoney(r[2])+'</td><td class="mono">'+fmtMoney(r[3])+'</td>'+(s2.insuranceTotal?'<td class="mono">'+fmtMoney(r[5]||0)+'</td>':'')+'<td class="mono">'+fmtMoney(r[4])+'</td></tr>';
       }).join('')+'</tbody></table></div>' : '')+
   '</div>';
+}
+function loanDeferHTML(loan, s2, acc){
+  var di = loanDeferrable(loan), row = di>=0 ? loan.schedule[di] : null, html = '';
+  var mine = loan.deferrals||[];
+  if(mine.length) html += '<ul class="loan-defs">'+mine.map(function(d){
+    return '<li><span>Mensualité du '+fmtDate(d.date)+' reportée ('+fmtMoney(d.pay)+')'+(d.fee>0 ? ' · frais de report '+fmtMoney(d.fee) : '')+'</span>'+
+      '<button class="btn btn-ghost btn-sm" data-act="loan-undefer" data-id="'+loan.id+'" data-date="'+d.date+'">Annuler</button></li>';
+  }).join('')+'</ul>';
+  if(s2.fees>0 && mine.length>1) html += '<p class="faint small" style="margin:6px 0 0;">Frais de report : '+fmtMoney(s2.fees)+(s2.feesLeft>0 ? ' (dont '+fmtMoney(s2.feesLeft)+' à venir, compté dans le reste à payer)' : '')+'.</p>';
+  if(!row) return html;
+  if(state.loanDefer!==loan.id) return html+'<button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-act="loan-defer-open" data-id="'+loan.id+'">'+(mine.some(function(d){ return d.date>todayStr(); }) ? 'Reporter aussi la mensualité du ' : 'J’ai reporté la mensualité du ')+fmtDate(row[0])+'</button>';
+  return html+'<form class="loan-defer-form" id="loan-defer-form" data-id="'+loan.id+'">'+
+    '<p style="margin:0 0 8px;"><strong>Reporter la mensualité du '+fmtDate(row[0])+' ('+fmtMoney(row[1])+')</strong></p>'+
+    '<p class="faint small" style="margin:0 0 10px;">Elle ne sera pas prélevée'+(acc ? ' sur '+escapeHtml(acc.name) : '')+' et sera rattrapée après la dernière échéance. ⚠️ Certaines banques facturent le report : regarde le montant dans ton espace client ou ton contrat, et indique-le ici (laisse 0 s’il n’y en a pas). Le report se demande à ta banque, l’app ne fait que le suivre.</p>'+
+    '<div class="field"><label for="ld-fee-'+loan.id+'">Frais de report (€)</label><input id="ld-fee-'+loan.id+'" name="fee" type="number" inputmode="decimal" step="0.01" min="0" max="100000" value="0"></div>'+
+    '<div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Reporter</button><button class="btn btn-ghost btn-sm" type="button" data-act="loan-defer-cancel">Annuler</button></div>'+
+  '</form>';
 }
 function renderLoansPage(){
   var c = document.getElementById('content');
@@ -5902,6 +6002,12 @@ function handleAction(btn, act){
   }
   else if(act==='loan-cancel'){ state.loanDraft = null; renderLoansPage(); }
   else if(act==='loan-read'){ readLoanDraft(); renderLoansPage(); var pv = document.querySelector('.loan-preview, #loan-form .small'); if(pv && pv.scrollIntoView) pv.scrollIntoView({block:'center'}); }
+  else if(act==='loan-defer-open'){ state.loanDefer = btn.getAttribute('data-id'); renderLoansPage(); }
+  else if(act==='loan-defer-cancel'){ state.loanDefer = null; renderLoansPage(); }
+  else if(act==='loan-undefer'){
+    if(undoLoanDeferral(btn.getAttribute('data-id'), btn.getAttribute('data-date'))) showToast('Report annulé : la mensualité du '+fmtDate(btn.getAttribute('data-date'))+' est de retour.');
+    renderLoansPage();
+  }
   else if(act==='loan-toggle'){ var lid = btn.getAttribute('data-id'); state.loanOpen = state.loanOpen||{}; state.loanOpen[lid] = !state.loanOpen[lid]; renderLoansPage(); }
   else if(act==='loan-del'){
     var ldid = btn.getAttribute('data-id'), lkey = 'loan:'+ldid;
@@ -6109,6 +6215,17 @@ document.addEventListener('submit', function(e){
     }
     createLoan({name:ld.name, principal:ld.principal, rate:ld.rate, schedule:ld.schedule, fundsDate:ld.fundsDate, accountId:acc && state.accounts.some(function(a){ return a.id===acc; }) ? acc : '', recordDay:new FormData(form).get('firstOfMonth')==='on' ? 1 : 0});
     state.loanDraft = null; renderLoansPage();
+    return;
+  }
+  if(form.id==='loan-defer-form'){
+    e.preventDefault();
+    var feeRaw = String(new FormData(form).get('fee')||'0').replace(',', '.').trim();
+    var fee = feeRaw==='' ? 0 : Number(feeRaw);
+    if(!isFinite(fee) || fee<0){ showToast('Frais de report incorrects.'); return; }
+    var dd = deferLoanPayment(form.getAttribute('data-id'), fee);
+    state.loanDefer = null;
+    if(dd) showToast('Mensualité du '+fmtDate(dd)+' reportée'+(fee>0 ? ', frais de '+fmtMoney(fee)+' notés' : '')+'.');
+    renderLoansPage();
     return;
   }
   if(form.id==='owed-form'){
