@@ -133,8 +133,15 @@
   .rec-groupby{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:20px;}
   .rec-groupby>.faint{margin-right:8px;}
   .rec-group{padding:6px 24px 8px;margin-bottom:16px;}
-  .rec-group-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);}
-  .rec-group-name{display:inline-flex;align-items:center;gap:8px;font:11px var(--mono);text-transform:uppercase;letter-spacing:.12em;}
+  .rec-group-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;width:100%;padding:16px 0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer;}
+  .rec-group.is-folded{padding-bottom:0;margin-bottom:10px;}
+  .rec-group.is-folded .rec-group-head{border-bottom:0;}
+  .rec-group-name{display:inline-flex;align-items:center;gap:10px;min-width:0;font:11px var(--mono);text-transform:uppercase;letter-spacing:.12em;}
+  .rec-group-name .cat-ico{width:30px;height:30px;border-radius:9px;font-size:14px;}
+  .rec-group-label{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere;}
+  .rec-group-count{font:11px Arial,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink-faint);}
+  .rec-group-chev{color:var(--ink-faint);font-size:13px;}
+  .rec-fold-all{display:flex;justify-content:flex-end;margin:-4px 0 10px;}
   .rec-group-total{font-size:15px;}
   .budget-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:16px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line);}
   .budget-row:last-child{border:0;}
@@ -460,7 +467,7 @@
     .rec-summary{padding:24px;gap:20px 32px;}.rec-group{padding-inline:18px;}.banner,.backup-banner{margin-inline:20px;}.backup-actions{flex-wrap:wrap;width:100%;}.backup-actions>.btn{flex:1;}.form-card,.card-pad{padding:20px;}.bar-row{grid-template-columns:minmax(65px,1fr) minmax(40px,1fr) auto;gap:8px;}
   }
   @media(max-width:480px){.pop-suggest-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pop-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pop-body{padding:10px 12px 2px;}.pop-name{font-size:13px;}.pop-actions{padding:8px;gap:4px;}.pop-actions .icon-btn{width:40px;height:40px;}}
-  @media(max-width:480px){.sync-chip{max-width:92px;font-size:9px;}.brand{gap:10px;}.brand-name{white-space:nowrap;font-size:11px;}.brand-subtitle{display:none;}.stat-row{grid-template-columns:1fr;}.stat-tile{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;gap:12px;}.stat-value{margin:0;}.hero-accounts{flex-direction:column;}.chart-card,.panel{padding:20px;}.rec-group-head{align-items:flex-start;}.rec-group-name{overflow-wrap:anywhere;}.acc-balance{font-size:26px;}}
+  @media(max-width:480px){.sync-chip{max-width:92px;font-size:9px;}.brand{gap:10px;}.brand-name{white-space:nowrap;font-size:11px;}.brand-subtitle{display:none;}.stat-row{grid-template-columns:1fr;}.stat-tile{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;gap:12px;}.stat-value{margin:0;}.hero-accounts{flex-direction:column;}.chart-card,.panel{padding:20px;}.rec-group-head{align-items:center;}.rec-group-name{overflow-wrap:anywhere;}.acc-balance{font-size:26px;}}
   @media(max-width:480px){
     .content[data-page="dashboard"] .table-wrap table,.content[data-page="dashboard"] .table-wrap tbody{display:block;}
     .content[data-page="dashboard"] .table-wrap tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:16px 0;border-bottom:1px solid var(--line);}
@@ -704,7 +711,7 @@ var INCOME_CATS = ['Salaire','Freelance','Remboursement','Cadeau','Autres revenu
    dépense d'un coup d'œil. Une catégorie inventée reçoit son initiale, sur une
    couleur tirée de son nom (toujours la même pour un même nom). */
 var CAT_ICONS = {
-  'logement':'🏠','alimentation':'🛒','courses':'🛒','transport':'🚗','sante':'💊','loisirs':'🎬',
+  'logement':'🏠','epargne':'🐷','livret':'🐷','alimentation':'🛒','courses':'🛒','transport':'🚗','sante':'💊','loisirs':'🎬',
   'shopping':'🛍️','abonnements':'📺','assurance':'🛡️','education':'📚','autres depenses':'📦',
   'restaurant':'🍽️','restaurants':'🍽️','bar':'🍻','sorties':'🍻','vacances':'✈️','voyage':'✈️',
   'energie':'💡','electricite':'💡','telephone':'📱','internet':'🌐','impots':'🏛️','banque':'🏦',
@@ -2611,15 +2618,25 @@ function renderRecurringList(){
   var ordered = Object.keys(groups).map(function(k){ return groups[k]; })
     .sort(function(a,b){ return Math.abs(b.net) - Math.abs(a.net); });
 
-  wrap.innerHTML = ordered.map(function(g){
+  /* Groupes repliés par défaut : on voit chaque catégorie et son total, et on
+     déplie celle qu'on veut. L'état reste le temps de la session. */
+  var openSet = state.recOpen || (state.recOpen = {});
+  var mode = byAccount ? 'a:' : 'c:';
+  var allOpen = ordered.length && ordered.every(function(g){ return openSet[mode+g.name]; });
+  var toolbar = ordered.length>1 ? '<div class="rec-fold-all"><button class="btn btn-ghost btn-sm" data-act="rec-fold-all" data-open="'+(allOpen?'0':'1')+'">'+(allOpen?'Tout replier':'Tout déplier')+'</button></div>' : '';
+  wrap.innerHTML = toolbar + ordered.map(function(g){
     g.rules.sort(function(a,b){ return b.amount - a.amount; });
-    var head = '<div class="rec-group-head">'+
+    var open = !!openSet[mode+g.name];
+    var paused = g.rules.filter(function(r){ return !r.active; }).length;
+    var head = '<button class="rec-group-head" data-act="rec-fold" data-key="'+escapeHtml(mode+g.name)+'" aria-expanded="'+open+'">'+
       '<span class="rec-group-name">'+
-        (g.color ? '<span class="dot" style="background:'+g.color+'"></span>' : '')+
-        escapeHtml(g.name)+'</span>'+
+        (g.color ? '<span class="dot" style="background:'+g.color+'"></span>' : (byAccount ? '' : catIcon(g.name)))+
+        '<span class="rec-group-label">'+escapeHtml(g.name)+'<span class="rec-group-count">'+g.rules.length+' récurrence'+(g.rules.length>1?'s':'')+(paused ? ' · '+paused+' en pause' : '')+'</span></span></span>'+
       '<span class="rec-group-total mono '+(g.net>=0?'pos':'neg')+'">'+
         (g.net>0?'+':(g.net<0?'-':''))+fmtMoney(Math.abs(g.net))+'</span>'+
-    '</div>';
+      '<span class="rec-group-chev" aria-hidden="true">'+(open?'▾':'▸')+'</span>'+
+    '</button>';
+    if(!open) return '<div class="card rec-group is-folded">'+head+'</div>';
 
     var rows = g.rules.map(function(r){
       var acc = state.accounts.find(function(a){return a.id===r.accountId;});
@@ -3996,11 +4013,17 @@ function searchCatalog(index, query, limit){
 }
 function loadCatalog(){
   if(!suggest.catalogPromise){
+    /* le wiki complète le catalogue de base ; s'il manque, on fait sans */
+    var wikiPromise = fetch('pop-catalog-wiki.json').then(function(res){ return res.ok ? res.json() : null; }).catch(function(){ return null; });
     suggest.catalogPromise = fetch('pop-catalog.json').then(function(res){
       if(!res.ok) throw new Error('catalogue introuvable ('+res.status+')');
       return res.json();
     }).then(function(data){
-      var base = catalogIndex(data);
+      return wikiPromise.then(function(wiki){
+        var base = catalogIndex(data);
+        return wiki && Array.isArray(wiki.items) ? mergeCatalogIndex(base, catalogIndex(wiki, 'Wiki')) : base;
+      });
+    }).then(function(base){
       if(!state.funkodex) return base;
       return funkodexLoad().then(function(stored){
         return stored && stored.items ? mergeCatalogIndex(base, catalogIndex({imageBase:'', items:stored.items}, 'FunkoDex')) : base;
@@ -4333,7 +4356,7 @@ function renderSettingsPage(){
     '</div>'+
     '<div class="card card-pad settings-section">'+
       '<h3>Recherche de Pop en ligne</h3>'+
-      '<p class="lead">La recherche de l’onglet Collection Pop puise dans un catalogue intégré : plus de 21 000 Pop, cherchables par nom, licence, numéro ou code-barres, avec les sorties jusqu’à début 2025.</p>'+
+      '<p class="lead">La recherche de l’onglet Collection Pop puise dans un catalogue intégré : plus de 29 000 Pop, cherchables par nom, licence, numéro ou code-barres, avec les sorties jusqu’à 2026. Il réunit deux jeux de données ouverts (licence MIT) et le wiki Funko de Fandom (funko.fandom.com, contenu sous licence CC BY-SA), dont les photos restent hébergées par Fandom.</p>'+
       '<label class="check-row"><input type="checkbox" id="funkodex-on"'+(state.funkodex?' checked':'')+'> Compléter avec le catalogue FunkoDex (en ligne, plus récent)</label>'+
       '<p class="faint small" style="margin:0;">Plus de 26 000 Pop, mises à jour chaque mois, téléchargées sur cet appareil uniquement (≈ 2 Mo, vérifiées une fois par mois). Source : github.com/celticht32/funko-upc-community. Son auteur n’a pas encore indiqué de licence : une demande est en cours, en attendant ce n’est que pour ton usage personnel.</p>'+
       '<div id="funkodex-status">'+funkodexStatusHTML()+'</div>'+
@@ -5308,6 +5331,13 @@ function handleAction(btn, act){
   else if(act==='edit-account'){ state.editAccountId = btn.getAttribute('data-id'); state.showAccountForm = true; renderAccountForm(); document.getElementById('account-form-slot').scrollIntoView({behavior:'smooth', block:'start'}); }
   else if(act==='edit-tx'){ state.editTxId = btn.getAttribute('data-id'); state.showTxForm = true; renderTransactionForm(); document.getElementById('tx-form-slot').scrollIntoView({behavior:'smooth', block:'start'}); }
   else if(act==='edit-recurring'){ state.editRecurringId = btn.getAttribute('data-id'); state.showRecurringForm = true; renderRecurringForm(); document.getElementById('recurring-form-slot').scrollIntoView({behavior:'smooth', block:'start'}); }
+  else if(act==='rec-fold'){ var rk = btn.getAttribute('data-key'); state.recOpen = state.recOpen||{}; if(state.recOpen[rk]) delete state.recOpen[rk]; else state.recOpen[rk] = 1; renderRecurringList(); }
+  else if(act==='rec-fold-all'){
+    var openAll = btn.getAttribute('data-open')==='1', byAcc = state.recGroupBy==='account';
+    state.recOpen = {};
+    if(openAll) (state.recurring||[]).forEach(function(r){ state.recOpen[(byAcc?'a:':'c:')+(byAcc ? (r.accountId ? accountName(r.accountId) : 'Compte supprimé') : (r.category||'Sans catégorie'))] = 1; });
+    renderRecurringList();
+  }
   else if(act==='toggle-recurring-active'){ toggleRecurringActive(btn.getAttribute('data-id')); renderRecurringList(); renderRecurringSummary(); }
   else if(act==='del-account'){
     var id = btn.getAttribute('data-id'); var key = 'acc:'+id;
