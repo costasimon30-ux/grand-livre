@@ -643,7 +643,7 @@ test('credits: a schedule with insurance, deferred months (REP) and yearly total
  rows.forEach((r,i)=>{text+=r.n+'\n'+r.date.slice(8,10)+'/'+r.date.slice(5,7)+'/'+r.date.slice(0,4)+'\n'+(r.pay?fr(r.pay)+'\n':'')+fr(r.cap)+'\n'+fr(r.int)+'\n'+fr(r.ins)+'\n'+fr(r.rem)+'\n'+(r.rep?fr(r.rep)+'\n':'');
   if(i===5) text+="TOTAL DES INTERETS DE L'ANNEE 2026 :\n"+fr(77.77)+"\nTOTAL DES PRIMES D'ASSURANCE DE L'ANNEE 2026 :\n"+fr(24)+"\n";});
  const p=plain(c.parseLoanText(text));
- assert.equal(p.rows.length,12);assert.equal(p.principalFromHeader,undefined);
+ assert.equal(p.rows.length,14,'two catch-up months added for the deferred ones');assert.equal(p.catchUpAdded,2);assert.equal(p.principalFromHeader,undefined);
  rows.forEach((r,i)=>{const got=p.rows[i];assert.equal(got[0],r.date);assert.equal(got[1],r.pay||0,'payment '+i);assert.equal(got[2],r.cap);assert.equal(got[3],r.int);assert.equal(got[4],r.rem);assert.equal(got[5],4);assert.equal(got[6]||0,r.rep||0,'deferred '+i);});
  const loan={id:'X',name:'Prêt test',principal:3000,schedule:p.rows,accountId:'a',recordFrom:'2026-01-01'};c.state.loans=[loan];
  const st=c.loanStatus(loan,'2026-07-10');assert.equal(st.deferredCount,2);assert.equal(st.deferred,rows[6].rep);assert.equal(st.insuranceTotal,48);assert.equal(st.insuranceLeft,20);
@@ -664,4 +664,26 @@ test('credits: the last instalment with an empty remaining cell and the catch-up
  assert.deepEqual(rows[6],['2026-07-10',pays[1],0,0,0,0,Math.round((rep-pays[1])*100)/100]);assert.deepEqual(rows[7],['2026-08-10',pays[3],0,0,0,0,0]);
  const st=c.loanStatus({principal:900,schedule:rows},'2026-06-15');
  assert.equal(st.capitalLeft,0);assert.equal(st.remainingToPay,Math.round((pays[1]+pays[3])*100)/100,'the catch-up payments are what is left, counted once');assert.equal(st.next,'2026-07-10');assert.equal(st.end,'2026-08-10');
+});
+test('loan: missing catch-up rows are added after the last capital, and the amount owed includes deferred months',()=>{
+ const c=setup();
+ // fictional loan: 1 000 €, insurance 5,00 €, one deferred month, the catch-up row is missing from the paste
+ const text=['Montant emprunté: 1 000,00 €',
+  '01 | 10/01/2026 | 215,00 | 200,00 | 10,00 | 5,00 | 800,00',
+  'REP | 10/02/2026 | 202,00 | 8,00 | 5,00 | 598,00 | 215,00',
+  '03 | 10/03/2026 | 215,00 | 204,00 | 6,00 | 5,00 | 394,00 | 215,00',
+  '04 | 10/04/2026 | 215,00 | 206,00 | 4,00 | 5,00 | 188,00 | 215,00',
+  '05 | 10/05/2026 | 195,00 | 188,00 | 2,00 | 5,00 | 215,00'].join('\n');
+ const p=c.parseLoanText(text);
+ assert.equal(p.catchUpAdded,1);assert.equal(p.rows.length,6);
+ assert.deepEqual(plain(p.rows[4]),['2026-05-10',195,188,2,0,5,215]);
+ assert.deepEqual(plain(p.rows[5]),['2026-06-10',215,0,0,0,0,0],'the usual payment, not the smaller last one');
+ const st=c.loanStatus({principal:1000,schedule:p.rows},'2026-04-15');
+ assert.equal(st.capitalLeft,188);assert.equal(st.deferred,215);assert.equal(st.owedLeft,403,'like the bank: capital + deferred months');
+ assert.equal(st.count,6);assert.equal(st.end,'2026-06-10');assert.equal(st.remainingToPay,410);
+ assert.equal(c.withCatchUp(p.rows).added,0,'nothing added twice');
+ const longer=c.withCatchUp(p.rows.slice(0,5).map((r,i)=>i===4?[r[0],r[1],r[2],r[3],0,5,500]:r));
+ assert.equal(longer.added,3);assert.deepEqual(plain(longer.rows.slice(-3).map(r=>[r[1],r[6]])),[[215,285],[215,70],[70,0]]);
+ c.state.loans=[{id:'L',name:'Test',principal:1000,schedule:p.rows,updatedAt:1}];
+ assert.equal(c.loansSummary('2026-04-15').capitalLeft,403);
 });
