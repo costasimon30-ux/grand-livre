@@ -2907,7 +2907,7 @@ function renderDashboard(){
 
   html += dashboardReportHTML();
   html += limitAccounts().map(dailyLimitCardHTML).join('');
-  html += allowanceHTML();
+  /* le reste à vivre n'est plus sur la vue d'ensemble : il sert au résumé Siri */
   html += '<div class="stat-row">'+
     '<div class="card stat-tile income"><div class="hero-label">Revenus ce mois-ci</div><div class="stat-value mono">+'+fmtMoney(income)+'</div></div>'+
     '<div class="card stat-tile expense"><div class="hero-label">Dépenses ce mois-ci</div><div class="stat-value mono">-'+fmtMoney(expense)+'</div></div>'+
