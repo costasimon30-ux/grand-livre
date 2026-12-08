@@ -100,6 +100,10 @@
   .hero{padding:32px;margin-bottom:16px;display:flex;flex-direction:column;justify-content:center;min-height:240px;background:linear-gradient(120deg,var(--bg-sunken),var(--bg-raised));}
   .hero-label{font:10px var(--mono);text-transform:uppercase;letter-spacing:.16em;color:var(--ink-faint);}
   .hero-value{font-size:clamp(32px,4.6vw,64px);font-weight:700;line-height:1.2;letter-spacing:-.055em;margin:20px 0 12px;}
+  .hero-acc + .hero-acc{border-top:1px solid var(--line);padding-top:16px;margin-top:4px;}
+  .hero-acc .hero-label{display:flex;align-items:center;gap:8px;}
+  .hero-acc .hero-label .dot{width:8px;height:8px;border-radius:50%;flex:none;}
+  .hero-acc .hero-value{margin:10px 0 8px;}
   .hero-accounts{display:flex;flex-wrap:wrap;gap:12px 24px;padding-top:20px;margin-top:12px;border-top:1px solid var(--line);}
   .acc-pill{display:flex;align-items:center;gap:7px;font-size:12px;}
   .dot{width:7px;height:7px;border-radius:50%;flex:none;}
@@ -2917,14 +2921,14 @@ function renderDashboard(){
 
   var html = '';
   var hero = heroBalance();
-  html += '<div class="card hero">'+
-      '<div class="hero-label">'+escapeHtml(hero.label)+'</div>'+
-      '<div class="hero-value mono" id="hero-total">'+fmtMoney(hero.value)+'</div>'+
-      '<div class="hero-accounts">'+state.accounts.filter(function(a){ return !hero.account || a.id!==hero.account.id; }).map(function(a){
-        return '<div class="acc-pill" style="--acc:'+a.color+'"><span class="dot" style="background:'+a.color+'"></span>'+escapeHtml(a.name)+'&nbsp;<span class="mono">'+fmtMoney(accountBalance(a))+'</span></div>';
-      }).join('')+
-      (hero.account && state.accounts.length>1 ? '<div class="acc-pill acc-total">Tous les comptes&nbsp;<span class="mono">'+fmtMoney(totalBalance())+'</span></div>' : '')+
-      '</div>'+
+  /* chaque compte en grand, le compte par défaut en premier */
+  var heroAccs = hero.account ? [hero.account].concat(state.accounts.filter(function(a){ return a.id!==hero.account.id; })) : state.accounts.slice();
+  html += '<div class="card hero">'+heroAccs.map(function(a, i){
+      return '<div class="hero-acc">'+
+        '<div class="hero-label"><span class="dot" style="background:'+a.color+'"></span>Solde · '+escapeHtml(a.name)+'</div>'+
+        '<div class="hero-value mono"'+(i===0 ? ' id="hero-total"' : '')+'>'+fmtMoney(accountBalance(a))+'</div>'+
+      '</div>';
+    }).join('')+
     '</div>';
 
   html += dashboardReportHTML();
@@ -2974,7 +2978,7 @@ function renderDashboard(){
   '</div>';
 
   c.innerHTML = html;
-  if(c.classList && c.classList.contains('enter')) countUp(document.getElementById('hero-total'), hero.value);
+  if(c.classList && c.classList.contains('enter') && heroAccs.length) countUp(document.getElementById('hero-total'), accountBalance(heroAccs[0]));
 }
 
 /* ---------- recurring ---------- */
