@@ -376,6 +376,27 @@
   .report-top{margin-top:6px;}
   .report-card-line{margin:8px 0 0;font-size:12px;color:var(--ink-soft);}
   .siri-url{display:block;margin-top:4px;padding:8px 10px;border-radius:8px;background:var(--bg-sunken);font-size:11px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;}
+  /* crédits */
+  .loan-card{padding:20px 22px;margin-bottom:14px;}
+  .loan-card.is-done{opacity:.7;}
+  .loan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}
+  .loan-head h3{font-size:14px;margin:0 0 4px;}
+  .loan-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:12px 0 8px;}
+  .loan-big{font-size:30px;font-weight:800;color:var(--clay);}
+  .loan-done{margin:12px 0 8px;font-weight:800;color:var(--forest);}
+  .loan-track{height:8px;border-radius:8px;margin-bottom:14px;}
+  .loan-track .bar-fill{background:var(--forest);border-radius:8px;}
+  .loan-figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;}
+  .loan-figs>div{display:flex;flex-direction:column;gap:2px;min-width:0;}
+  .loan-figs .mono{font-weight:700;white-space:nowrap;}
+  @media(max-width:480px){.loan-figs{grid-template-columns:repeat(2,minmax(0,1fr));}}
+  .loan-table{margin-top:10px;max-height:340px;overflow:auto;}
+  .loan-table td,.loan-table th{padding:6px 8px;font-size:12px;white-space:nowrap;text-align:right;}
+  .loan-table td:first-child,.loan-table th:first-child{text-align:left;}
+  .loan-table tr.paid td{color:var(--ink-faint);}
+  .loan-preview{display:flex;flex-direction:column;gap:4px;margin:12px 0;padding:12px;border-radius:var(--radius-sm);background:var(--bg-sunken);}
+  #loan-form textarea{width:100%;font:12px/1.5 var(--mono);}
+  .loans-banner{border-left-color:var(--clay);}
   /* ce que je dois */
   .owed-hero{padding:24px;margin-bottom:16px;}
   .owed-amount{font-size:40px;font-weight:800;line-height:1.1;margin-top:6px;}
@@ -736,6 +757,7 @@ var NAV = [
   {id:'recurring', label:'Récurrent', icon:'repeat'},
   {id:'accounts', label:'Comptes', icon:'wallet'},
   {id:'charges', label:'Compte Charge', icon:'receipt'},
+  {id:'loans', label:'Crédits', icon:'bank'},
   {id:'owed', label:'Ce que je dois', icon:'heart'},
   {id:'pops', label:'Collection Pop', icon:'star'},
   {id:'settings', label:'Réglages', icon:'gear'}
@@ -748,6 +770,7 @@ function icon(name){
     swap:'<path d="M4 8h13l-3.2-3.2"/><path d="M20 16H7l3.2 3.2"/>',
     wallet:'<rect x="3" y="6.5" width="18" height="12" rx="2.2"/><path d="M3 10.5h18"/><circle cx="16.8" cy="14.5" r="1.1" fill="currentColor" stroke="none"/>',
     plus:'<path d="M12 5v14M5 12h14"/>',
+    bank:'<path d="M3 9.5 12 4l9 5.5"/><path d="M4.5 10v7.5M9.5 10v7.5M14.5 10v7.5M19.5 10v7.5"/><path d="M3 20h18"/>',
     heart:'<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20Z"/>',
     edit:'<path d="M4 20l.9-4 11-11a1.6 1.6 0 0 1 2.3 0l.8.8a1.6 1.6 0 0 1 0 2.3L8 19l-4 1Z"/>',
     trash:'<path d="M4.5 7h15M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7m-8 0 .9 12.3a1.2 1.2 0 0 0 1.2 1.1h6.4a1.2 1.2 0 0 0 1.2-1.1L16.5 7"/>',
@@ -781,10 +804,11 @@ var state = {
   charges:[],          /* lignes du compte charges, indépendantes des transactions */
   pops:[],             /* collection de figurines Funko Pop, sans lien avec les comptes */
   debts:[],            /* ce que je dois à ma compagne : avances (debt) et remboursements (repay) */
+  loans:[],            /* crédits : échéancier importé ou calculé */
   budget:{targets:{}, updatedAt:0},
   /* Ce qui a été supprimé, et quand. Sans cette trace, une suppression faite
      sur un appareil serait ressuscitée par l'autre à la fusion suivante. */
-  tombstones:{accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}, debts:{}},
+  tombstones:{accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}, debts:{}, loans:{}},
   meta:{lastExportAt:null, snoozeUntil:null},
   loaded:false,
   storageAvailable:true,
@@ -829,7 +853,7 @@ var syncTimer = null;
 function now(){ return Date.now(); }
 function stamp(rec){ rec.updatedAt = now(); return rec; }
 function tombs(kind){
-  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}, debts:{}};
+  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}, debts:{}, loans:{}};
   if(!state.tombstones[kind]) state.tombstones[kind] = {};
   return state.tombstones[kind];
 }
@@ -936,7 +960,7 @@ function validatePayload(input, checkReferences){
   if(!object(input) || (input.app && input.app!=='grand-livre')) fail('ce fichier ne correspond pas à Grand Livre.');
   if(input.formatVersion!==undefined && (!Number.isInteger(input.formatVersion) || input.formatVersion<1 || input.formatVersion>4)) fail('version de sauvegarde non prise en charge. Mets l’application à jour.');
   var data=JSON.parse(JSON.stringify(input));
-  ['accounts','transactions','recurring','charges','pops','debts'].forEach(function(kind){
+  ['accounts','transactions','recurring','charges','pops','debts','loans'].forEach(function(kind){
     if(data[kind]===undefined && kind!=='accounts' && kind!=='transactions') data[kind]=[];
     if(!Array.isArray(data[kind])) fail('collection '+kind+' absente ou incorrecte.');
     var seen=new Set();
@@ -968,6 +992,11 @@ function validatePayload(input, checkReferences){
     if(!text(p.number)||!p.number.trim()||!text(p.name)||!p.name.trim()||!['owned','wanted'].includes(p.status)||(p.series!==undefined&&!text(p.series))||(p.note!==undefined&&!text(p.note))) fail('Pop de la collection incorrecte.');
     if((p.photoId!==undefined&&!id(p.photoId))||(p.photoUrl!==undefined&&!validPhotoUrl(p.photoUrl))) fail('photo de Pop incorrecte.');
   });
+  data.loans.forEach(function(l){
+    if(!text(l.name)||!l.name.trim()||!money(l.principal,true)||!Array.isArray(l.schedule)||!l.schedule.length||l.schedule.length>600) fail('crédit incorrect.');
+    l.schedule.forEach(function(r){ if(!Array.isArray(r)||!validDate(r[0])||[1,2,3,4].some(function(i){ return !money(r[i],false); })) fail('échéancier de crédit incorrect.'); });
+    if((l.rate!==undefined&&!money(l.rate,false))||(l.months!==undefined&&!Number.isInteger(l.months))||(l.fundsDate!==undefined&&l.fundsDate!==''&&!validDate(l.fundsDate))||(l.accountId!==undefined&&!id(l.accountId))||(l.recordFrom!==undefined&&!validDate(l.recordFrom))) fail('crédit incorrect.');
+  });
   data.debts.forEach(function(d){
     if(!['debt','repay'].includes(d.type)||!money(d.amount,true)||!validDate(d.date)||(d.label!==undefined&&!text(d.label))||(d.txId!==undefined&&!id(d.txId))) fail('ligne « ce que je dois » incorrecte.');
   });
@@ -977,7 +1006,7 @@ function validatePayload(input, checkReferences){
   Object.keys(data.budget.targets).forEach(function(k){if(!money(data.budget.targets[k],false)||data.budget.targets[k]<0) fail('objectif incorrect.');});
   Object.keys(data.budget.ts).forEach(function(k){if(!timestamp(data.budget.ts[k])) fail('horodatage de budget incorrect.');});
   data.tombstones=data.tombstones||{};if(!object(data.tombstones)) fail('suppressions incorrectes.');
-  ['accounts','transactions','recurring','charges','pops','debts'].forEach(function(kind){
+  ['accounts','transactions','recurring','charges','pops','debts','loans'].forEach(function(kind){
     var tomb=data.tombstones[kind]||{};if(!object(tomb)) fail('suppressions incorrectes.');
     Object.keys(tomb).forEach(function(k){if(!id(k)||!timestamp(tomb[k])) fail('suppression incorrecte.');});data.tombstones[kind]=tomb;
   });
@@ -1023,11 +1052,13 @@ function normalizeState(){
   adoptRecords(state.pops);
   if(!Array.isArray(state.debts)) state.debts = [];
   adoptRecords(state.debts);
+  if(!Array.isArray(state.loans)) state.loans = [];
+  adoptRecords(state.loans);
   if(!state.budget) state.budget = {targets:{}};
   if(!state.budget.targets) state.budget.targets = {};
   if(!state.budget.ts) state.budget.ts = {};
   if(!state.tombstones) state.tombstones = {};
-  ['accounts','transactions','recurring','charges','pops','debts'].forEach(function(k){
+  ['accounts','transactions','recurring','charges','pops','debts','loans'].forEach(function(k){
     if(!state.tombstones[k]) state.tombstones[k] = {};
   });
 }
@@ -1043,6 +1074,7 @@ function loadState(){
       state.charges = parsed.charges || [];
       state.pops = parsed.pops || [];
       state.debts = parsed.debts || [];
+      state.loans = parsed.loans || [];
       state.budget = parsed.budget || {targets:{}};
       state.tombstones = parsed.tombstones || null;
       state.meta = parsed.meta || {lastExportAt:null, snoozeUntil:null};
@@ -1060,7 +1092,7 @@ function dataPayload(){
   return {
     app:'grand-livre', formatVersion:4,
     accounts:state.accounts, transactions:state.transactions, recurring:state.recurring,
-    charges:state.charges, pops:state.pops, debts:state.debts, budget:state.budget, tombstones:state.tombstones
+    charges:state.charges, pops:state.pops, debts:state.debts, loans:state.loans, budget:state.budget, tombstones:state.tombstones
   };
 }
 function persist(opts){
@@ -1675,6 +1707,7 @@ function materializeRecurring(){
   if(recurringHold) return false;
   var today = todayStr();
   var created = repairRecurringOccurrences();
+  if(materializeLoans(today)) created = true;
   (state.recurring||[]).forEach(function(rule){
     if(!rule.active || !state.accounts.some(function(a){return a.id===rule.accountId;})) return;
     ruleOccurrencesUpTo(rule, today).forEach(function(occDate){
@@ -1800,6 +1833,8 @@ function dailyAllowance(today){
     var v = 0; ids.forEach(function(id){ v += cents(accountAmount(t, id)); });
     if(v){ planned += v; plannedCount++; }
   });
+  var lp = loanPaymentsBetween(ids, today, payday || addDays(end, 1));
+  planned -= lp.total; plannedCount += lp.count;
   rules.forEach(function(r){
     if(!onScope(r.accountId)) return;
     ruleOccurrencesUpTo(r, end).forEach(function(d){
@@ -2026,6 +2061,245 @@ function writeSiriSummary(){
     saveSyncSettings();
     return true;
   }).catch(function(err){ sync.siriError = (err&&err.message)||'erreur'; return false; });
+}
+
+/* ---------- crédits ----------
+   Un crédit garde son échéancier, ligne par ligne : [date, mensualité, capital
+   amorti, intérêts, capital restant dû]. Il vient de l'échéancier de la banque,
+   copié depuis le PDF et collé, ou il est calculé à partir du montant, du taux
+   et de la durée. Tout le reste (payé, restant dû, intérêts…) se calcule à la
+   date du jour. Facultatif : chaque mensualité s'enregistre comme dépense sur
+   un compte, à partir de la prochaine échéance (jamais rétroactivement). */
+function parseFrenchMoney(t){
+  var v = String(t||'').replace(/[\s\u00a0\u202f€]/g,'');
+  if(/,\d{1,2}$/.test(v)) v = v.replace(/\./g,'').replace(',', '.');
+  else v = v.replace(/,/g,'');
+  var n = parseFloat(v);
+  return isFinite(n) ? Math.round(n*100)/100 : NaN;
+}
+function frenchDateToIso(t){ var m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m && validDate(m[3]+'-'+m[2]+'-'+m[1]) ? m[3]+'-'+m[2]+'-'+m[1] : ''; }
+/* Lit l'échéancier collé : l'en-tête (montant, durée, TAEG, assurance, date des
+   fonds) et chaque ligne « date · mensualité · capital · intérêts · restant dû ». */
+function parseLoanText(text){
+  text = String(text||'');
+  var out = {principal:NaN, months:0, rate:NaN, insurance:0, fundsDate:'', rows:[]};
+  var m;
+  if((m = text.match(/montant\s+emprunt[ée]e?\s*:?\s*([\d\s\u00a0\u202f.,]+)\s*€?/i))) out.principal = parseFrenchMoney(m[1]);
+  if((m = text.match(/dur[ée]e[^:\n\d]*:?\s*(\d{1,3})\s*mois/i))) out.months = Number(m[1]);
+  if((m = text.match(/(?:TAEG|taux)[^:\n\d]*:?\s*([\d.,]+)\s*%/i))) out.rate = parseFrenchMoney(m[1]);
+  if((m = text.match(/assurance[^:\n\d-]*:?\s*([\d.,]+)\s*€/i))) out.insurance = parseFrenchMoney(m[1]);
+  if((m = text.match(/(?:mise\s+à\s+disposition|d[ée]blocage)[^:\n\d]*:?\s*(\d{2}\/\d{2}\/\d{4})/i))) out.fundsDate = frenchDateToIso(m[1]);
+  var tokens = text.match(/\d{2}\/\d{2}\/\d{4}|-?\d{1,3}(?:[\s\u00a0\u202f.]?\d{3})*,\d{2}|-?\d+\.\d{2}(?!\d)/g) || [];
+  var cur = null;
+  function flush(){
+    if(!cur) return;
+    var n = cur.nums;
+    if(n.length>=4){
+      /* mensualité, capital, intérêts, [assurance], restant dû */
+      out.rows.push([cur.date, n[0], n[1], n[2], n[n.length-1]]);
+    }
+    cur = null;
+  }
+  tokens.forEach(function(t){
+    if(/\//.test(t)){ flush(); var iso = frenchDateToIso(t); if(iso) cur = {date:iso, nums:[]}; }
+    else if(cur){ var v = parseFrenchMoney(t); if(isFinite(v)) cur.nums.push(v); }
+  });
+  flush();
+  out.rows = out.rows.filter(function(r){ return r[0]!==out.fundsDate || r[1]>0; });
+  if(!isFinite(out.principal) && out.rows.length) out.principal = Math.round((out.rows[0][4]+out.rows[0][2])*100)/100;
+  if(!out.months) out.months = out.rows.length;
+  return out;
+}
+function addMonths(iso, n){
+  var y = Number(iso.slice(0,4)), m = Number(iso.slice(5,7))+n, d = Number(iso.slice(8,10));
+  while(m>12){ m-=12; y++; } while(m<1){ m+=12; y--; }
+  return y+'-'+pad2(m)+'-'+pad2(Math.min(d, daysInMonth(y,m)));
+}
+/* Échéancier calculé (mensualités constantes) quand on n'a pas celui de la banque. */
+function computeLoanSchedule(principal, ratePct, months, firstDue){
+  var r = (ratePct||0)/100/12, rows = [], rem = Math.round(principal*100);
+  var pay = r ? Math.round(principal*r/(1-Math.pow(1+r,-months))*100) : Math.ceil(principal*100/months);
+  for(var i=0;i<months;i++){
+    var interest = Math.round(rem*r), capital = pay-interest;
+    if(i===months-1 || capital>rem) capital = rem;
+    rem -= capital;
+    rows.push([addMonths(firstDue, i), (capital+interest)/100, capital/100, interest/100, rem/100]);
+  }
+  return rows;
+}
+/* Où en est le crédit à la date donnée. */
+function loanStatus(loan, today){
+  today = today || todayStr();
+  var rows = loan.schedule||[], paid = rows.filter(function(r){ return r[0]<=today; }), rest = rows.filter(function(r){ return r[0]>today; });
+  function sum(list, i){ return Math.round(list.reduce(function(s,r){ return s+Math.round(r[i]*100); },0))/100; }
+  var last = paid.length ? paid[paid.length-1] : null;
+  return {
+    count:rows.length, paidCount:paid.length, restCount:rest.length,
+    paid:sum(paid,1), remainingToPay:sum(rest,1), capitalLeft:last ? last[4] : loan.principal,
+    interestTotal:sum(rows,3), interestLeft:sum(rest,3), totalCost:sum(rows,1),
+    payment:rest.length ? rest[0][1] : (rows.length ? rows[rows.length-1][1] : 0),
+    next:rest.length ? rest[0][0] : null, end:rows.length ? rows[rows.length-1][0] : null,
+    progress:rows.length ? paid.length/rows.length : 1, done:!rest.length
+  };
+}
+/* Dépenses des mensualités, si le crédit est relié à un compte. */
+function loanTxId(loan, date){ return 'loan_'+loan.id+'_'+date; }
+function materializeLoans(today){
+  var created = false;
+  (state.loans||[]).forEach(function(loan){
+    if(!loan.accountId || !loan.recordFrom || !state.accounts.some(function(a){ return a.id===loan.accountId; })) return;
+    (loan.schedule||[]).forEach(function(r){
+      if(r[0]>today || r[0]<loan.recordFrom) return;
+      var txid = loanTxId(loan, r[0]);
+      if(tombs('transactions')[txid] || state.transactions.some(function(t){ return t.id===txid; })) return;
+      state.transactions.push(stamp({id:txid, accountId:loan.accountId, type:'expense', amount:r[1], category:'Crédit',
+        date:r[0], note:'Mensualité '+loan.name, loanId:loan.id, createdAt:new Date().toISOString()}));
+      created = true;
+    });
+  });
+  if(created){ state.transactions.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); }); persist(); }
+  return created;
+}
+/* Mensualités à venir sur un compte, entre deux dates (pour le reste à vivre). */
+function loanPaymentsBetween(ids, fromExcl, toExcl){
+  var total = 0, count = 0;
+  (state.loans||[]).forEach(function(loan){
+    if(!loan.accountId || !loan.recordFrom || ids.indexOf(loan.accountId)===-1) return;
+    (loan.schedule||[]).forEach(function(r){
+      if(r[0]>fromExcl && r[0]<toExcl && r[0]>=loan.recordFrom && !state.transactions.some(function(t){ return t.id===loanTxId(loan, r[0]); })){ total += cents(r[1]); count++; }
+    });
+  });
+  return {total:total, count:count};
+}
+function matchingRecurring(payment){
+  return (state.recurring||[]).find(function(r){ return r.active && r.type==='expense' && Math.abs(r.amount-payment)<0.01; }) || null;
+}
+function createLoan(data){
+  var loan = {id:genId(), name:String(data.name||'Crédit').replace(/\s+/g,' ').trim().slice(0,60)||'Crédit', principal:data.principal,
+    schedule:data.schedule, months:data.schedule.length, fundsDate:data.fundsDate||''};
+  if(isFinite(data.rate)) loan.rate = data.rate;
+  if(data.accountId){ loan.accountId = data.accountId; loan.recordFrom = addDays(todayStr(), 1); }
+  stamp(loan);
+  state.loans.push(loan);
+  if(persist()) showToast('Crédit « '+loan.name+' » ajouté.');
+  return loan;
+}
+function deleteLoan(id){
+  var loan = (state.loans||[]).find(function(l){ return l.id===id; });
+  if(!loan) return false;
+  markDeleted('loans', id);
+  state.loans = state.loans.filter(function(l){ return l.id!==id; });
+  return persist();
+}
+function loansSummary(today){
+  var active = (state.loans||[]).filter(function(l){ return !loanStatus(l, today).done; });
+  if(!active.length) return null;
+  var st = active.map(function(l){ return loanStatus(l, today); });
+  return {count:active.length, capitalLeft:st.reduce(function(s,x){ return s+x.capitalLeft; },0), remainingToPay:st.reduce(function(s,x){ return s+x.remainingToPay; },0),
+    monthly:st.reduce(function(s,x){ return s+x.payment; },0), end:st.map(function(x){ return x.end; }).sort().pop()};
+}
+function loansDashboardHTML(){
+  var x = loansSummary();
+  if(!x) return '';
+  return '<div class="card unsorted-banner loans-banner"><div><strong>Crédits : '+fmtMoney(x.capitalLeft)+' restant dû</strong>'+
+    '<span class="faint small">'+x.count+' crédit'+(x.count>1?'s':'')+' · '+fmtMoney(x.monthly)+' par mois · dernière échéance '+fmtDate(x.end)+'</span></div>'+
+    '<button class="btn btn-ghost btn-sm" data-act="nav" data-page="loans">Voir</button></div>';
+}
+function loanCardHTML(loan){
+  var s2 = loanStatus(loan), acc = loan.accountId ? state.accounts.find(function(a){ return a.id===loan.accountId; }) : null;
+  var open = !!(state.loanOpen && state.loanOpen[loan.id]), key = 'loan:'+loan.id, today = todayStr();
+  return '<div class="card loan-card'+(s2.done?' is-done':'')+'">'+
+    '<div class="loan-head"><div><h3>'+escapeHtml(loan.name)+'</h3>'+
+      '<span class="faint small">'+fmtMoney(loan.principal)+' empruntés'+(isFinite(loan.rate) ? ' · TAEG '+String(loan.rate).replace('.',',')+' %' : '')+' · '+s2.count+' mois'+(loan.fundsDate ? ' · fonds le '+fmtDate(loan.fundsDate) : '')+'</span></div>'+
+      '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="loan-del" data-id="'+loan.id+'" aria-label="Supprimer le crédit">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button></div>'+
+    (s2.done ? '<p class="loan-done">✓ Remboursé le '+fmtDate(s2.end)+'</p>' :
+    '<div class="loan-main"><span class="loan-big mono">'+fmtMoney(s2.capitalLeft)+'</span><span class="faint">capital restant dû</span></div>')+
+    '<div class="bar-track loan-track"><div class="bar-fill" style="width:'+Math.round(s2.progress*100)+'%"></div></div>'+
+    '<div class="loan-figs">'+
+      '<div><span class="hero-label">Mensualités</span><span class="mono">'+s2.paidCount+' / '+s2.count+'</span></div>'+
+      '<div><span class="hero-label">Mensualité</span><span class="mono">'+fmtMoney(s2.payment)+'</span></div>'+
+      '<div><span class="hero-label">Reste à payer</span><span class="mono">'+fmtMoney(s2.remainingToPay)+'</span></div>'+
+      '<div><span class="hero-label">Déjà payé</span><span class="mono">'+fmtMoney(s2.paid)+'</span></div>'+
+      '<div><span class="hero-label">Intérêts restants</span><span class="mono">'+fmtMoney(s2.interestLeft)+'</span></div>'+
+      '<div><span class="hero-label">Coût des intérêts</span><span class="mono">'+fmtMoney(s2.interestTotal)+'</span></div>'+
+    '</div>'+
+    '<p class="faint small" style="margin:10px 0 0;">'+(s2.next ? 'Prochaine échéance le '+fmtDate(s2.next)+' · dernière le '+fmtDate(s2.end)+'. ' : '')+
+      (acc ? 'Mensualités enregistrées sur '+escapeHtml(acc.name)+' depuis le '+fmtDate(loan.recordFrom)+'.' : 'Mensualités non enregistrées dans tes comptes.')+'</p>'+
+    '<button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-act="loan-toggle" data-id="'+loan.id+'">'+(open?'Masquer':'Voir')+' l’échéancier</button>'+
+    (open ? '<div class="table-wrap loan-table"><table><thead><tr><th>Date</th><th>Mensualité</th><th>Capital</th><th>Intérêts</th><th>Restant dû</th></tr></thead><tbody>'+
+      (loan.schedule||[]).map(function(r){
+        return '<tr class="'+(r[0]<=today?'paid':'')+'"><td class="mono small">'+fmtDate(r[0])+'</td><td class="mono">'+fmtMoney(r[1])+'</td><td class="mono">'+fmtMoney(r[2])+'</td><td class="mono">'+fmtMoney(r[3])+'</td><td class="mono">'+fmtMoney(r[4])+'</td></tr>';
+      }).join('')+'</tbody></table></div>' : '')+
+  '</div>';
+}
+function renderLoansPage(){
+  var c = document.getElementById('content');
+  var loans = (state.loans||[]).slice().sort(function(a,b){ return (loanStatus(a).done-loanStatus(b).done) || (a.name.localeCompare(b.name,'fr')); });
+  var sum = loansSummary();
+  var html = '<div class="page-head"><div><p class="muted">Tes crédits et leur échéancier : ce qui est payé, ce qui reste, mois par mois.</p></div></div>';
+  html += '<div id="loan-form-slot">'+loanFormHTML()+'</div>';
+  if(sum) html += '<div class="card rec-summary">'+
+    '<div class="rec-figure"><span class="hero-label">Capital restant dû</span><span class="rec-amount mono neg">'+fmtMoney(sum.capitalLeft)+'</span></div>'+
+    '<div class="rec-figure"><span class="hero-label">Par mois</span><span class="rec-amount mono">'+fmtMoney(sum.monthly)+'</span></div>'+
+    '<div class="rec-figure"><span class="hero-label">Reste à payer</span><span class="rec-amount mono">'+fmtMoney(sum.remainingToPay)+'</span></div>'+
+    '<p class="faint small rec-note">'+sum.count+' crédit'+(sum.count>1?'s':'')+' en cours · dernière échéance le '+fmtDate(sum.end)+'.</p></div>';
+  html += loans.length ? loans.map(loanCardHTML).join('') : (state.loanDraft ? '' : '<div class="card card-pad empty">Aucun crédit. Touche « Nouveau crédit » pour coller l’échéancier de ta banque, ou le calculer à partir du montant, du taux et de la durée.</div>');
+  c.innerHTML = html;
+}
+function loanFormHTML(){
+  var d = state.loanDraft;
+  if(!d) return '';
+  var p = d.parsed, main = applePayAccount();
+  var schedule = d.schedule || [];
+  var st = schedule.length ? loanStatus({schedule:schedule, principal:d.principal}) : null;
+  var rec = schedule.length ? matchingRecurring(schedule[0][1]) : null;
+  return '<form class="card form-card" id="loan-form">'+
+    '<h3>Nouveau crédit</h3>'+
+    '<div class="field"><label for="ln-name">Nom</label><input id="ln-name" name="name" maxlength="60" value="'+escapeHtml(d.name||'')+'" placeholder="Ex. Prêt auto, crédit conso…"></div>'+
+    '<div class="field"><label for="ln-text">Échéancier de la banque</label><textarea id="ln-text" name="text" rows="5" placeholder="Ouvre le PDF de l’échéancier, sélectionne tout le tableau (avec l’en-tête si possible), copie, puis colle ici.">'+escapeHtml(d.text||'')+'</textarea>'+
+      '<span class="faint small">Ou laisse vide et remplis le montant, le taux, la durée et la première échéance : l’app calcule l’échéancier.</span></div>'+
+    '<div class="field-grid">'+
+      '<div class="field"><label for="ln-principal">Montant emprunté (€)</label><input id="ln-principal" name="principal" type="number" step="0.01" inputmode="decimal" value="'+(isFinite(d.principal)?d.principal:'')+'"></div>'+
+      '<div class="field"><label for="ln-rate">Taux / TAEG (%)</label><input id="ln-rate" name="rate" type="number" step="0.01" inputmode="decimal" value="'+(isFinite(d.rate)?d.rate:'')+'"></div>'+
+    '</div>'+
+    '<div class="field-grid">'+
+      '<div class="field"><label for="ln-months">Durée (mois)</label><input id="ln-months" name="months" type="number" min="1" max="600" inputmode="numeric" value="'+(d.months||'')+'"></div>'+
+      '<div class="field"><label for="ln-first">Première échéance</label><input id="ln-first" name="first" type="date" value="'+escapeHtml(d.first||'')+'"></div>'+
+    '</div>'+
+    '<div class="form-actions"><button type="button" class="btn btn-ghost" data-act="loan-read">Lire / calculer l’échéancier</button></div>'+
+    (d.error ? '<p class="small" style="color:var(--clay);margin:8px 0 0;">'+escapeHtml(d.error)+'</p>' : '')+
+    (st ? '<div class="loan-preview"><strong>'+schedule.length+' mensualités '+(d.source==='bank' ? 'lues dans l’échéancier' : 'calculées')+'</strong>'+
+      '<span class="faint small">Du '+fmtDate(schedule[0][0])+' au '+fmtDate(st.end)+' · mensualité '+fmtMoney(schedule[0][1])+' · intérêts '+fmtMoney(st.interestTotal)+' · '+st.paidCount+' déjà passée'+(st.paidCount>1?'s':'')+' · capital restant dû aujourd’hui : '+fmtMoney(st.capitalLeft)+'</span>'+
+      (d.warning ? '<span class="small" style="color:var(--caramel);">'+escapeHtml(d.warning)+'</span>' : '')+'</div>'+
+      '<div class="field"><label for="ln-account">Mensualités dans tes comptes</label><select id="ln-account" name="accountId">'+
+        '<option value="">Ne pas les enregistrer</option>'+
+        state.accounts.map(function(a){ return '<option value="'+a.id+'"'+(!rec && main && a.id===main.id ? ' selected' : '')+'>Les enregistrer sur '+escapeHtml(a.name)+'</option>'; }).join('')+
+      '</select><span class="faint small">'+(rec ? '⚠️ Une récurrence de '+fmtMoney(rec.amount)+' existe déjà (« '+escapeHtml(rec.note||rec.category)+' ») : laisse « Ne pas les enregistrer » pour ne pas la compter deux fois.' : 'Une dépense « Crédit » sera ajoutée à chaque échéance, à partir de la prochaine. Les mensualités passées ne sont pas rajoutées.')+'</span></div>'+
+      '<div class="form-actions"><button type="submit" class="btn btn-primary">Enregistrer le crédit</button><button type="button" class="btn btn-ghost" data-act="loan-cancel">Annuler</button></div>'
+    : '<div class="form-actions"><button type="button" class="btn btn-ghost" data-act="loan-cancel">Annuler</button></div>')+
+  '</form>';
+}
+/* Lit le formulaire : l'échéancier collé s'il y en a un, sinon le calcul. */
+function readLoanDraft(){
+  var d = state.loanDraft, f = document.getElementById('loan-form');
+  if(!d || !f) return;
+  var fd = new FormData(f);
+  d.name = String(fd.get('name')||''); d.text = String(fd.get('text')||'');
+  d.error = ''; d.warning = ''; d.schedule = null;
+  if(d.text.trim()){
+    var p = parseLoanText(d.text);
+    if(p.rows.length < 2){ d.error = 'Je n’ai pas reconnu de lignes d’échéancier (date, mensualité, capital, intérêts, restant dû). Vérifie le copier-coller, ou remplis les champs à la main.'; return; }
+    d.schedule = p.rows; d.source = 'bank';
+    d.principal = isFinite(p.principal) ? p.principal : d.principal; d.rate = p.rate; d.months = p.rows.length; d.first = p.rows[0][0]; d.fundsDate = p.fundsDate;
+    if(p.months && p.months!==p.rows.length) d.warning = 'L’en-tête annonce '+p.months+' mois mais j’ai lu '+p.rows.length+' lignes : vérifie qu’il ne manque pas une page.';
+    var last = p.rows[p.rows.length-1];
+    if(!d.warning && last[4] > 0.05) d.warning = 'La dernière ligne lue ne termine pas à 0 € : il manque peut-être la fin du tableau.';
+    return;
+  }
+  d.principal = parseFloat(fd.get('principal')); d.rate = parseFloat(fd.get('rate')); d.months = parseInt(fd.get('months'),10); d.first = String(fd.get('first')||'');
+  if(!(d.principal>0) || !(d.months>0 && d.months<=600) || !validDate(d.first) || !(d.rate>=0)){ d.error = 'Pour calculer, il faut le montant, le taux, la durée et la date de la première échéance.'; return; }
+  d.schedule = computeLoanSchedule(d.principal, d.rate, d.months, d.first); d.source = 'computed';
+  d.warning = 'Échéancier calculé : il peut différer de quelques centimes de celui de ta banque (arrondis, assurance).';
 }
 
 /* ---------- ce que je dois à ma compagne ----------
@@ -2287,10 +2561,11 @@ var QUICK_ADD = {
   accounts:['new-account','Nouveau compte'],
   charges:['charge-focus-add','Nouvelle ligne'],
   pops:['new-pop','Nouvelle Pop'],
-  owed:['owed-add','Ajouter une avance']
+  owed:['owed-add','Ajouter une avance'],
+  loans:['loan-new','Nouveau crédit']
 };
 function pageTitle(p){
-  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', charges:'Compte Charge', owed:'Ce que je dois', pops:'Collection Pop', settings:'Réglages'}[p];
+  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', charges:'Compte Charge', loans:'Crédits', owed:'Ce que je dois', pops:'Collection Pop', settings:'Réglages'}[p];
 }
 /* ---------- menu burger ---------- */
 function menuOpen(){ return !document.getElementById('nav-menu').hidden; }
@@ -2355,6 +2630,7 @@ function renderPageShell(){
   else if(state.page==='transactions') renderTransactionsPage();
   else if(state.page==='recurring') renderRecurringPage();
   else if(state.page==='charges') renderChargesPage();
+  else if(state.page==='loans') renderLoansPage();
   else if(state.page==='owed') renderOwedPage();
   else if(state.page==='pops') renderPopsPage();
   else if(state.page==='settings') renderSettingsPage();
@@ -2418,6 +2694,7 @@ function renderDashboard(){
   html += unsortedBannerHTML(false);
   html += paydayBannerHTML();
   html += owedDashboardHTML();
+  html += loansDashboardHTML();
   html += subscriptionsBannerHTML();
   html += forecastHTML();
   html += '<div class="card chart-card"><h3>Évolution du solde — 6 derniers mois</h3>'+trendChartSVG()+'</div>';
@@ -4542,11 +4819,12 @@ function mergeRemoteIntoState(remote){
   var ch=mergeCollection(state.charges,tombs('charges'),remote.charges,rTomb.charges);
   var po=mergeCollection(state.pops,tombs('pops'),remote.pops,rTomb.pops);
   var de=mergeCollection(state.debts||[],tombs('debts'),remote.debts,rTomb.debts);
-  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,charges:ch.records,pops:po.records,debts:de.records,
-    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,charges:ch.tombstones,pops:po.tombstones,debts:de.tombstones},budget:mergeBudget(state.budget,remote.budget)});
+  var lo=mergeCollection(state.loans||[],tombs('loans'),remote.loans,rTomb.loans);
+  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,charges:ch.records,pops:po.records,debts:de.records,loans:lo.records,
+    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,charges:ch.tombstones,pops:po.tombstones,debts:de.tombstones,loans:lo.tombstones},budget:mergeBudget(state.budget,remote.budget)});
   merged=validatePayload(merged,true);
   state.accounts=merged.accounts;state.transactions=merged.transactions.sort(function(x,y){return x.date<y.date?1:(x.date>y.date?-1:0);});
-  state.recurring=merged.recurring;state.charges=merged.charges;state.pops=merged.pops;state.debts=merged.debts;state.tombstones=merged.tombstones;state.budget=merged.budget;
+  state.recurring=merged.recurring;state.charges=merged.charges;state.pops=merged.pops;state.debts=merged.debts;state.loans=merged.loans;state.tombstones=merged.tombstones;state.budget=merged.budget;
 }
 
 /* Empreinte stable d'un jeu de données : sert à savoir si la fusion a changé
@@ -4568,6 +4846,7 @@ function signature(payload){
     collSig(payload.charges, tb.charges),
     collSig(payload.pops, tb.pops),
     collSig(payload.debts, tb.debts),
+    collSig(payload.loans, tb.loans),
     bts, btar
   ].join('||');
 }
@@ -4962,7 +5241,7 @@ function snoozeBackupReminder(){
    Chaque élément effacé reçoit une marque de suppression datée de maintenant :
    à la synchro, elle l'emporte sur toute copie plus ancienne, si bien qu'un
    appareil resté éteint ne peut pas faire revenir les anciennes données. */
-var RESET_KINDS = ['accounts','transactions','recurring','charges','debts'];
+var RESET_KINDS = ['accounts','transactions','recurring','charges','debts','loans'];
 var RESET_WORD = 'EFFACER';
 var resetFlow = null;   /* {step:'intro'|'busy'|'confirm', error, file, repoPath} */
 
@@ -5174,6 +5453,7 @@ function importDataFromFile(file){
         charges: Array.isArray(data.charges) ? data.charges : [],
         pops: Array.isArray(data.pops) ? data.pops : [],
         debts: Array.isArray(data.debts) ? data.debts : [],
+        loans: Array.isArray(data.loans) ? data.loans : [],
         budget: (data.budget && typeof data.budget==='object') ? data.budget : {targets:{}},
         tombstones: (data.tombstones && typeof data.tombstones==='object') ? data.tombstones : null
       };
@@ -5199,7 +5479,7 @@ function applyPendingImport(){
      qui existait ici sans figurer dans le fichier — sans quoi la synchro
      rapatrierait depuis GitHub les lignes que l'import voulait justement
      remplacer. */
-  ['accounts','transactions','recurring','charges','pops','debts'].forEach(function(kind){
+  ['accounts','transactions','recurring','charges','pops','debts','loans'].forEach(function(kind){
     var importedIds = {};
     pendingImport[kind].forEach(function(r){ r.updatedAt = t; if(r.id) importedIds[r.id] = 1; });
     var graveyard = tombs(kind);
@@ -5218,6 +5498,7 @@ function applyPendingImport(){
   state.charges = pendingImport.charges;
   state.pops = pendingImport.pops;
   state.debts = pendingImport.debts || [];
+  state.loans = pendingImport.loans || [];
   var previousCategories=Object.keys(state.budget.targets||{}).concat(Object.keys(state.budget.ts||{}));
   state.budget = pendingImport.budget;
   if(!state.budget.ts) state.budget.ts = {};
@@ -5469,6 +5750,15 @@ function handleAction(btn, act){
     var amt = document.getElementById('tf-amount'); if(amt){ amt.focus(); if(amt.scrollIntoView) amt.scrollIntoView({block:'center'}); }
   }
   else if(act==='salary-later'){ state.payDismissed = btn.getAttribute('data-date')||''; saveUiPrefs(); renderPageShell(); }
+  else if(act==='loan-new'){ if(state.page!=='loans') navigateTo('loans'); state.loanDraft = {}; renderLoansPage(); var ln = document.getElementById('ln-name'); if(ln) ln.focus(); }
+  else if(act==='loan-cancel'){ state.loanDraft = null; renderLoansPage(); }
+  else if(act==='loan-read'){ readLoanDraft(); renderLoansPage(); var pv = document.querySelector('.loan-preview, #loan-form .small'); if(pv && pv.scrollIntoView) pv.scrollIntoView({block:'center'}); }
+  else if(act==='loan-toggle'){ var lid = btn.getAttribute('data-id'); state.loanOpen = state.loanOpen||{}; state.loanOpen[lid] = !state.loanOpen[lid]; renderLoansPage(); }
+  else if(act==='loan-del'){
+    var ldid = btn.getAttribute('data-id'), lkey = 'loan:'+ldid;
+    if(armed.has(lkey)){ armed.delete(lkey); if(deleteLoan(ldid)) showToast('Crédit supprimé. Les mensualités déjà enregistrées restent dans tes transactions.'); renderLoansPage(); }
+    else { armed.add(lkey); renderLoansPage(); setTimeout(function(){ if(armed.has(lkey)){ armed.delete(lkey); if(state.page==='loans') renderLoansPage(); } }, 4000); }
+  }
   else if(act==='owed-add'){ if(state.page!=='owed') navigateTo('owed'); state.owedForm = 'debt'; renderOwedPage(); }
   else if(act==='owed-repay'){ state.owedForm = 'repay'; renderOwedPage(); }
   else if(act==='owed-cancel'){ state.owedForm = null; renderOwedPage(); }
@@ -5640,6 +5930,16 @@ document.addEventListener('submit', function(e){
   if(form.id==='pop-form'){
     e.preventDefault();
     submitPopForm(form);
+    return;
+  }
+  if(form.id==='loan-form'){
+    e.preventDefault();
+    var acc = String(new FormData(form).get('accountId')||'');
+    readLoanDraft();
+    var ld = state.loanDraft;
+    if(!ld || !ld.schedule){ renderLoansPage(); return; }
+    createLoan({name:ld.name, principal:ld.principal, rate:ld.rate, schedule:ld.schedule, fundsDate:ld.fundsDate, accountId:acc && state.accounts.some(function(a){ return a.id===acc; }) ? acc : ''});
+    state.loanDraft = null; renderLoansPage();
     return;
   }
   if(form.id==='owed-form'){
