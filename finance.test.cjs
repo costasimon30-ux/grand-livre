@@ -606,3 +606,19 @@ test('credits: monthly payments are recorded from the next due date only, and co
  assert.throws(()=>c.validatePayload({...data,loans:[{...data.loans[0],schedule:[['2026-13-01',1,1,0,0]]}]},true));
  assert.equal(c.deleteLoan('L1'),true);assert.ok(c.tombs('loans').L1);
 });
+test('credits: payments can be counted on the 1st of the month, also on an existing loan',()=>{
+ const c=setup();let n=0;c.genId=()=> 'L'+(++n);
+ const sched=c.computeLoanSchedule(1200,9,24,'2026-01-04');
+ const loan=c.createLoan({name:'Prêt test',principal:1200,schedule:sched,accountId:'a',recordDay:1});
+ assert.equal(loan.recordDay,1);assert.equal(c.loanRecordDate(loan,'2026-10-04'),'2026-10-01');
+ assert.equal(c.materializeLoans('2026-10-01'),true);assert.equal(c.state.transactions.find(t=>t.id==='loan_L1_2026-10-04').date,'2026-10-01','counted on the 1st');
+ assert.equal(c.dailyAllowance('2026-10-02').planned,0,'October already counted');
+ const old=c.createLoan({name:'Ancien prêt',principal:1200,schedule:sched});assert.equal(old.accountId,undefined);
+ c.todayStr=()=> '2026-10-02';
+ assert.equal(c.updateLoanRecording('L2','a',true),true);assert.equal(old.recordFrom,'2026-10-03');assert.equal(old.recordDay,1);
+ assert.deepEqual(plain(c.state.transactions.filter(t=>t.loanId==='L2').map(t=>t.date)),['2026-10-01'],'October is not due yet (the 4th): counted at once on the 1st');
+ assert.equal(c.materializeLoans('2026-11-01'),true);assert.equal(c.state.transactions.find(t=>t.id==='loan_L2_2026-11-04').date,'2026-11-01');
+ c.updateLoanRecording('L2','a',false);assert.equal(old.recordDay,undefined);assert.equal(old.recordFrom,'2026-10-03','same account: start date kept');
+ c.updateLoanRecording('L2','',false);assert.equal(old.accountId,undefined);assert.equal(old.recordFrom,undefined);
+ assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
+});

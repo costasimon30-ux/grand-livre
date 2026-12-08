@@ -394,6 +394,8 @@
   .loan-table td,.loan-table th{padding:6px 8px;font-size:12px;white-space:nowrap;text-align:right;}
   .loan-table td:first-child,.loan-table th:first-child{text-align:left;}
   .loan-table tr.paid td{color:var(--ink-faint);}
+  .loan-rec{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
+  .loan-rec select{min-height:40px;}
   .loan-preview{display:flex;flex-direction:column;gap:4px;margin:12px 0;padding:12px;border-radius:var(--radius-sm);background:var(--bg-sunken);}
   #loan-form textarea{width:100%;font:12px/1.5 var(--mono);}
   .loans-banner{border-left-color:var(--clay);}
@@ -995,7 +997,7 @@ function validatePayload(input, checkReferences){
   data.loans.forEach(function(l){
     if(!text(l.name)||!l.name.trim()||!money(l.principal,true)||!Array.isArray(l.schedule)||!l.schedule.length||l.schedule.length>600) fail('crédit incorrect.');
     l.schedule.forEach(function(r){ if(!Array.isArray(r)||!validDate(r[0])||[1,2,3,4].some(function(i){ return !money(r[i],false); })) fail('échéancier de crédit incorrect.'); });
-    if((l.rate!==undefined&&!money(l.rate,false))||(l.months!==undefined&&!Number.isInteger(l.months))||(l.fundsDate!==undefined&&l.fundsDate!==''&&!validDate(l.fundsDate))||(l.accountId!==undefined&&!id(l.accountId))||(l.recordFrom!==undefined&&!validDate(l.recordFrom))) fail('crédit incorrect.');
+    if((l.rate!==undefined&&!money(l.rate,false))||(l.months!==undefined&&!Number.isInteger(l.months))||(l.fundsDate!==undefined&&l.fundsDate!==''&&!validDate(l.fundsDate))||(l.accountId!==undefined&&!id(l.accountId))||(l.recordFrom!==undefined&&!validDate(l.recordFrom))||(l.recordDay!==undefined&&l.recordDay!==1)) fail('crédit incorrect.');
   });
   data.debts.forEach(function(d){
     if(!['debt','repay'].includes(d.type)||!money(d.amount,true)||!validDate(d.date)||(d.label!==undefined&&!text(d.label))||(d.txId!==undefined&&!id(d.txId))) fail('ligne « ce que je dois » incorrecte.');
@@ -2144,16 +2146,20 @@ function loanStatus(loan, today){
 }
 /* Dépenses des mensualités, si le crédit est relié à un compte. */
 function loanTxId(loan, date){ return 'loan_'+loan.id+'_'+date; }
+/* Le jour où la mensualité compte sur le compte : celui de l'échéance, ou le
+   1er du mois si tu préfères voir tout de suite ce qu'il te reste. */
+function loanRecordDate(loan, due){ return loan.recordDay===1 ? due.slice(0,8)+'01' : due; }
 function materializeLoans(today){
   var created = false;
   (state.loans||[]).forEach(function(loan){
     if(!loan.accountId || !loan.recordFrom || !state.accounts.some(function(a){ return a.id===loan.accountId; })) return;
     (loan.schedule||[]).forEach(function(r){
-      if(r[0]>today || r[0]<loan.recordFrom) return;
+      var on = loanRecordDate(loan, r[0]);
+      if(on>today || r[0]<loan.recordFrom) return;
       var txid = loanTxId(loan, r[0]);
       if(tombs('transactions')[txid] || state.transactions.some(function(t){ return t.id===txid; })) return;
       state.transactions.push(stamp({id:txid, accountId:loan.accountId, type:'expense', amount:r[1], category:'Crédit',
-        date:r[0], note:'Mensualité '+loan.name, loanId:loan.id, createdAt:new Date().toISOString()}));
+        date:on, note:'Mensualité '+loan.name, loanId:loan.id, createdAt:new Date().toISOString()}));
       created = true;
     });
   });
@@ -2166,7 +2172,8 @@ function loanPaymentsBetween(ids, fromExcl, toExcl){
   (state.loans||[]).forEach(function(loan){
     if(!loan.accountId || !loan.recordFrom || ids.indexOf(loan.accountId)===-1) return;
     (loan.schedule||[]).forEach(function(r){
-      if(r[0]>fromExcl && r[0]<toExcl && r[0]>=loan.recordFrom && !state.transactions.some(function(t){ return t.id===loanTxId(loan, r[0]); })){ total += cents(r[1]); count++; }
+      var on = loanRecordDate(loan, r[0]);
+      if(on>fromExcl && on<toExcl && r[0]>=loan.recordFrom && !state.transactions.some(function(t){ return t.id===loanTxId(loan, r[0]); })){ total += cents(r[1]); count++; }
     });
   });
   return {total:total, count:count};
@@ -2178,11 +2185,26 @@ function createLoan(data){
   var loan = {id:genId(), name:String(data.name||'Crédit').replace(/\s+/g,' ').trim().slice(0,60)||'Crédit', principal:data.principal,
     schedule:data.schedule, months:data.schedule.length, fundsDate:data.fundsDate||''};
   if(isFinite(data.rate)) loan.rate = data.rate;
-  if(data.accountId){ loan.accountId = data.accountId; loan.recordFrom = addDays(todayStr(), 1); }
+  if(data.accountId){ loan.accountId = data.accountId; loan.recordFrom = addDays(todayStr(), 1); if(data.recordDay===1) loan.recordDay = 1; }
   stamp(loan);
   state.loans.push(loan);
   if(persist()) showToast('Crédit « '+loan.name+' » ajouté.');
   return loan;
+}
+/* Changer, sur un crédit existant, le compte des mensualités ou leur jour.
+   Un compte ajouté ne fait jamais rajouter les mensualités déjà passées. */
+function updateLoanRecording(id, accountId, firstOfMonth){
+  var loan = (state.loans||[]).find(function(l){ return l.id===id; });
+  if(!loan) return false;
+  if(accountId && state.accounts.some(function(a){ return a.id===accountId; })){
+    if(loan.accountId!==accountId || !loan.recordFrom) loan.recordFrom = addDays(todayStr(), 1);
+    loan.accountId = accountId;
+    if(firstOfMonth) loan.recordDay = 1; else delete loan.recordDay;
+  } else { delete loan.accountId; delete loan.recordFrom; delete loan.recordDay; }
+  stamp(loan);
+  var ok = persist();
+  if(materializeLoans(todayStr())) ok = true;
+  return ok;
 }
 function deleteLoan(id){
   var loan = (state.loans||[]).find(function(l){ return l.id===id; });
@@ -2223,8 +2245,14 @@ function loanCardHTML(loan){
       '<div><span class="hero-label">Intérêts restants</span><span class="mono">'+fmtMoney(s2.interestLeft)+'</span></div>'+
       '<div><span class="hero-label">Coût des intérêts</span><span class="mono">'+fmtMoney(s2.interestTotal)+'</span></div>'+
     '</div>'+
-    '<p class="faint small" style="margin:10px 0 0;">'+(s2.next ? 'Prochaine échéance le '+fmtDate(s2.next)+' · dernière le '+fmtDate(s2.end)+'. ' : '')+
-      (acc ? 'Mensualités enregistrées sur '+escapeHtml(acc.name)+' depuis le '+fmtDate(loan.recordFrom)+'.' : 'Mensualités non enregistrées dans tes comptes.')+'</p>'+
+    '<p class="faint small" style="margin:10px 0 0;">'+(s2.next ? 'Prochaine échéance le '+fmtDate(s2.next)+(acc && loan.recordDay===1 ? ', comptée sur '+escapeHtml(acc.name)+' le '+fmtDate(loanRecordDate(loan, s2.next)) : '')+' · dernière le '+fmtDate(s2.end)+'. ' : '')+'</p>'+
+    (s2.done ? '' : '<div class="loan-rec">'+
+      '<select data-loan-account="'+loan.id+'" aria-label="Compte des mensualités">'+
+        '<option value="">Mensualités non enregistrées</option>'+
+        state.accounts.map(function(a){ return '<option value="'+a.id+'"'+(acc && acc.id===a.id ? ' selected' : '')+'>Enregistrées sur '+escapeHtml(a.name)+'</option>'; }).join('')+
+      '</select>'+
+      (acc ? '<label class="check-row"><input type="checkbox" data-loan-first="'+loan.id+'"'+(loan.recordDay===1?' checked':'')+'> Le 1er du mois (au lieu du '+Number((s2.next||s2.end).slice(8,10))+')</label>' : '')+
+    '</div>')+
     '<button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-act="loan-toggle" data-id="'+loan.id+'">'+(open?'Masquer':'Voir')+' l’échéancier</button>'+
     (open ? '<div class="table-wrap loan-table"><table><thead><tr><th>Date</th><th>Mensualité</th><th>Capital</th><th>Intérêts</th><th>Restant dû</th></tr></thead><tbody>'+
       (loan.schedule||[]).map(function(r){
@@ -2274,7 +2302,9 @@ function loanFormHTML(){
       '<div class="field"><label for="ln-account">Mensualités dans tes comptes</label><select id="ln-account" name="accountId">'+
         '<option value="">Ne pas les enregistrer</option>'+
         state.accounts.map(function(a){ return '<option value="'+a.id+'"'+(!rec && main && a.id===main.id ? ' selected' : '')+'>Les enregistrer sur '+escapeHtml(a.name)+'</option>'; }).join('')+
-      '</select><span class="faint small">'+(rec ? '⚠️ Une récurrence de '+fmtMoney(rec.amount)+' existe déjà (« '+escapeHtml(rec.note||rec.category)+' ») : laisse « Ne pas les enregistrer » pour ne pas la compter deux fois.' : 'Une dépense « Crédit » sera ajoutée à chaque échéance, à partir de la prochaine. Les mensualités passées ne sont pas rajoutées.')+'</span></div>'+
+      '</select>'+
+      '<label class="check-row" style="margin-top:8px;"><input type="checkbox" name="firstOfMonth" checked> Compter chaque mensualité le 1er du mois</label>'+
+      '<span class="faint small">'+(rec ? '⚠️ Une récurrence de '+fmtMoney(rec.amount)+' existe déjà (« '+escapeHtml(rec.note||rec.category)+' ») : laisse « Ne pas les enregistrer » pour ne pas la compter deux fois.' : 'Une dépense « Crédit » sera ajoutée à chaque échéance, à partir de la prochaine. Les mensualités passées ne sont pas rajoutées.')+'</span></div>'+
       '<div class="form-actions"><button type="submit" class="btn btn-primary">Enregistrer le crédit</button><button type="button" class="btn btn-ghost" data-act="loan-cancel">Annuler</button></div>'
     : '<div class="form-actions"><button type="button" class="btn btn-ghost" data-act="loan-cancel">Annuler</button></div>')+
   '</form>';
@@ -5855,6 +5885,18 @@ document.addEventListener('change', function(e){
       renderSettingsPage(); showToast('Catalogue FunkoDex retiré de cet appareil.');
     }
   }
+  if(e.target.getAttribute && (e.target.getAttribute('data-loan-account')!==null || e.target.getAttribute('data-loan-first')!==null)){
+    var lidc = e.target.getAttribute('data-loan-account') || e.target.getAttribute('data-loan-first');
+    var accSel = document.querySelector('[data-loan-account="'+lidc+'"]'), firstBox = document.querySelector('[data-loan-first="'+lidc+'"]');
+    var accVal = accSel ? accSel.value : '', first = firstBox ? firstBox.checked : (e.target.getAttribute('data-loan-account')!==null && !!accVal);
+    var lo2 = state.loans.find(function(l){ return l.id===lidc; });
+    if(e.target.getAttribute('data-loan-account')!==null && accVal && lo2 && !lo2.accountId) first = true;
+    if(updateLoanRecording(lidc, accVal, first)){
+      var l2 = state.loans.find(function(l){ return l.id===lidc; });
+      showToast(!l2.accountId ? 'Mensualités non enregistrées dans tes comptes.' : 'Mensualités enregistrées sur '+accountName(l2.accountId)+(l2.recordDay===1 ? ', le 1er du mois.' : ', le jour de l’échéance.'));
+    }
+    renderLoansPage();
+  }
   if(e.target.id==='auto-backup-on'){
     sync.autoBackup = !!e.target.checked; saveSyncSettings();
     if(sync.autoBackup){ sync.autoBackupMonth = ''; runAutoBackup().then(function(ok){ if(ok) showToast('Sauvegarde automatique envoyée.'); }); }
@@ -5938,7 +5980,7 @@ document.addEventListener('submit', function(e){
     readLoanDraft();
     var ld = state.loanDraft;
     if(!ld || !ld.schedule){ renderLoansPage(); return; }
-    createLoan({name:ld.name, principal:ld.principal, rate:ld.rate, schedule:ld.schedule, fundsDate:ld.fundsDate, accountId:acc && state.accounts.some(function(a){ return a.id===acc; }) ? acc : ''});
+    createLoan({name:ld.name, principal:ld.principal, rate:ld.rate, schedule:ld.schedule, fundsDate:ld.fundsDate, accountId:acc && state.accounts.some(function(a){ return a.id===acc; }) ? acc : '', recordDay:new FormData(form).get('firstOfMonth')==='on' ? 1 : 0});
     state.loanDraft = null; renderLoansPage();
     return;
   }
