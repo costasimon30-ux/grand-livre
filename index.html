@@ -384,6 +384,7 @@
   .loan-actions{display:flex;gap:6px;flex:none;}
   .loan-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:12px 0 8px;}
   .loan-big{font-size:30px;font-weight:800;color:var(--clay);}
+  .loan-split{flex-basis:100%;}
   .loan-done{margin:12px 0 8px;font-weight:800;color:var(--forest);}
   .loan-track{height:8px;border-radius:8px;margin-bottom:14px;}
   .loan-track .bar-fill{background:var(--forest);border-radius:8px;}
@@ -2156,9 +2157,28 @@ function parseLoanText(text){
   });
   flush();
   out.rows = out.rows.filter(function(r){ return r[0]!==out.fundsDate || r[1]>0 || r[2]>0; });
+  var cu = withCatchUp(out.rows); out.rows = cu.rows; out.catchUpAdded = cu.added;
   if(!isFinite(out.principal) && out.rows.length) out.principal = Math.round((out.rows[0][4]+out.rows[0][2])*100)/100;
   if(!out.months) out.months = out.rows.length;
   return out;
+}
+/* Un échéancier qui s'arrête au dernier capital remboursé alors qu'il reste des
+   mensualités reportées (lignes de rattrapage oubliées au copier-coller) : on
+   ajoute les mois de rattrapage, une mensualité habituelle par mois. */
+function withCatchUp(rows){
+  rows = (rows||[]).slice();
+  var last = rows[rows.length-1];
+  if(!last || !(last[6]>0) || last[4]>0.005) return {rows:rows, added:0};
+  /* la mensualité habituelle : la plus fréquente (la dernière est souvent plus petite) */
+  var freq = {}, pay = 0;
+  rows.forEach(function(r){ if(r[1]>0){ freq[r[1]] = (freq[r[1]]||0)+1; if(!pay || freq[r[1]]>freq[pay]) pay = r[1]; } });
+  if(!(pay>0)) return {rows:rows, added:0};
+  var left = Math.round(last[6]*100), step = Math.round(pay*100), date = last[0], added = 0;
+  while(left>0 && added<120){
+    var p1 = Math.min(step, left); left -= p1; date = addMonths(date, 1);
+    rows.push([date, p1/100, 0, 0, 0, 0, left/100]); added++;
+  }
+  return {rows:rows, added:added};
 }
 function addMonths(iso, n){
   var y = Number(iso.slice(0,4)), m = Number(iso.slice(5,7))+n, d = Number(iso.slice(8,10));
@@ -2193,6 +2213,7 @@ function loanStatus(loan, today){
     insuranceTotal:sum(rows,5), insuranceLeft:sum(rest,5),
     count:rows.length, paidCount:paid.length, restCount:rest.length,
     paid:sum(paid,1), remainingToPay:Math.round((rest1+tail)*100)/100, capitalLeft:last ? last[4] : loan.principal,
+    owedLeft:Math.round(((last ? last[4] : loan.principal)+deferred)*100)/100,
     interestTotal:sum(rows,3), interestLeft:sum(rest,3), totalCost:sum(rows,1),
     payment:dues.length ? dues[0][1] : (rows.length ? rows[rows.length-1][1] : 0),
     next:dues.length ? dues[0][0] : (rest.length ? rest[0][0] : null), end:rows.length ? rows[rows.length-1][0] : null,
@@ -2290,7 +2311,7 @@ function loansSummary(today){
   var active = (state.loans||[]).filter(function(l){ return !loanStatus(l, today).done; });
   if(!active.length) return null;
   var st = active.map(function(l){ return loanStatus(l, today); });
-  return {count:active.length, capitalLeft:st.reduce(function(s,x){ return s+x.capitalLeft; },0), remainingToPay:st.reduce(function(s,x){ return s+x.remainingToPay; },0),
+  return {count:active.length, capitalLeft:st.reduce(function(s,x){ return s+x.owedLeft; },0), remainingToPay:st.reduce(function(s,x){ return s+x.remainingToPay; },0),
     monthly:st.reduce(function(s,x){ return s+x.payment; },0), end:st.map(function(x){ return x.end; }).sort().pop()};
 }
 function loansDashboardHTML(){
@@ -2309,7 +2330,8 @@ function loanCardHTML(loan){
       '<div class="loan-actions"><button class="icon-btn" data-act="loan-edit" data-id="'+loan.id+'" aria-label="Modifier le crédit">'+icon('edit')+'</button>'+
       '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="loan-del" data-id="'+loan.id+'" aria-label="Supprimer le crédit">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button></div></div>'+
     (s2.done ? '<p class="loan-done">✓ Remboursé le '+fmtDate(s2.end)+'</p>' :
-    '<div class="loan-main"><span class="loan-big mono">'+fmtMoney(s2.capitalLeft)+'</span><span class="faint">capital restant dû</span></div>')+
+    '<div class="loan-main"><span class="loan-big mono">'+fmtMoney(s2.owedLeft)+'</span><span class="faint">capital restant dû</span>'+
+      (s2.deferred ? '<span class="faint small loan-split">'+fmtMoney(s2.capitalLeft)+' de capital + '+fmtMoney(s2.deferred)+' de mensualités reportées</span>' : '')+'</div>')+
     '<div class="bar-track loan-track"><div class="bar-fill" style="width:'+Math.round(s2.progress*100)+'%"></div></div>'+
     '<div class="loan-figs">'+
       '<div><span class="hero-label">Mensualités</span><span class="mono">'+s2.paidCount+' / '+s2.count+'</span></div>'+
@@ -2377,7 +2399,7 @@ function loanFormHTML(){
     '<div class="form-actions"><button type="button" class="btn btn-ghost" data-act="loan-read">Lire / calculer l’échéancier</button></div>'+
     (d.error ? '<p class="small" style="color:var(--clay);margin:8px 0 0;">'+escapeHtml(d.error)+'</p>' : '')+
     (st ? '<div class="loan-preview"><strong>'+schedule.length+' mensualités '+(d.source==='bank' ? 'lues dans l’échéancier' : (d.source==='existing' ? '(échéancier actuel)' : 'calculées'))+'</strong>'+
-      '<span class="faint small">Du '+fmtDate(schedule[0][0])+' au '+fmtDate(st.end)+' · mensualité '+fmtMoney(schedule[0][1])+' · intérêts '+fmtMoney(st.interestTotal)+' · '+st.paidCount+' déjà passée'+(st.paidCount>1?'s':'')+' · capital restant dû aujourd’hui : '+fmtMoney(st.capitalLeft)+'</span>'+
+      '<span class="faint small">Du '+fmtDate(schedule[0][0])+' au '+fmtDate(st.end)+' · mensualité '+fmtMoney(schedule[0][1])+' · intérêts '+fmtMoney(st.interestTotal)+' · '+st.paidCount+' déjà passée'+(st.paidCount>1?'s':'')+' · capital restant dû aujourd’hui : '+fmtMoney(st.owedLeft)+'</span>'+
       (d.info ? '<span class="faint small">'+escapeHtml(d.info)+'</span>' : '')+
       (d.warning ? '<span class="small" style="color:var(--caramel);">'+escapeHtml(d.warning)+'</span>' : '')+'</div>'+
       '<div class="field"><label for="ln-account">Mensualités dans tes comptes</label><select id="ln-account" name="accountId">'+
@@ -2409,13 +2431,16 @@ function readLoanDraft(){
     if(!d.warning && last[4] > 0.05) d.warning = 'La dernière ligne lue ne termine pas à 0 € : il manque peut-être la fin du tableau (colle toutes les pages).';
     var reps = p.rows.filter(function(r){ return !(r[1]>0); }).length, ins = p.rows.some(function(r){ return r[5]>0; });
     if(reps || ins) d.info = (ins ? 'Assurance comprise dans la mensualité. ' : '')+(reps ? reps+' mois reporté'+(reps>1?'s':'')+' (sans mensualité). ' : '');
+    if(p.catchUpAdded) d.info = (d.info||'')+p.catchUpAdded+' mensualité'+(p.catchUpAdded>1?'s':'')+' de rattrapage des reports ajoutée'+(p.catchUpAdded>1?'s':'')+' à la fin (absente'+(p.catchUpAdded>1?'s':'')+' du texte collé). ';
     if(!p.principalFromHeader) d.info = (d.info||'')+'Montant emprunté absent de l’en-tête : '+(typed>0 ? 'celui que tu as saisi est gardé.' : 'déduit de la première ligne lue, corrige-le si besoin.');
     return;
   }
   d.principal = parseFloat(fd.get('principal')); d.rate = parseFloat(fd.get('rate')); d.months = parseInt(fd.get('months'),10); d.first = String(fd.get('first')||'');
   var o = d.orig;
   if(o && o.schedule && Math.abs((d.principal||0)-(o.principal||0))<0.005 && (isFinite(d.rate) ? d.rate : null)===(isFinite(o.rate) ? o.rate : null) && d.months===o.months && d.first===o.first){
-    d.schedule = o.schedule; d.source = 'existing'; return;
+    var cu = withCatchUp(o.schedule); d.schedule = cu.rows; d.source = 'existing';
+    if(cu.added) d.info = cu.added+' mensualité'+(cu.added>1?'s':'')+' de rattrapage des reports ajoutée'+(cu.added>1?'s':'')+' à la fin de l’échéancier. ';
+    return;
   }
   if(!(d.principal>0) || !(d.months>0 && d.months<=600) || !validDate(d.first) || !(d.rate>=0)){ d.error = 'Pour calculer, il faut le montant, le taux, la durée et la date de la première échéance.'; return; }
   d.schedule = computeLoanSchedule(d.principal, d.rate, d.months, d.first); d.source = 'computed';
