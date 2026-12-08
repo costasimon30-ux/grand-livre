@@ -55,13 +55,17 @@ test('account deletion removes recurrences, transfers and stale remote links',()
  const c=setup();c.state.recurring=[rule()];c.materializeRecurring();c.state.transactions.push(tx({id:'transfer',accountId:'b',toAccountId:'a',type:'transfer'}));const remote=plain(c.dataPayload());c.deleteAccount('a');assert.equal(c.state.recurring.length,0);assert.equal(c.state.transactions.length,0);
  remote.transactions.push(tx({id:'late',updatedAt:Date.now()+1000}));c.mergeRemoteIntoState(remote);c.todayStr=()=> '2026-10-10';c.materializeRecurring();assert.equal(c.state.accounts.length,1);assert.equal(c.state.transactions.length,0);assert.equal(c.state.recurring.length,0);
 });
-test('restoration includes charges, preserves transfers, and propagates omitted budget deletions',()=>{
- const c=setup();c.state.charges=[{id:'saved',name:'Internet',type:'debit',amount:30,updatedAt:1}];c.state.transactions=[tx({type:'transfer',toAccountId:'b'})];const backup=plain(c.dataPayload());c.state.charges=[{id:'local',name:'Ancien',type:'debit',amount:9,updatedAt:1}];c.state.budget={targets:{Transport:100},ts:{Transport:1}};
- c.pendingImport=c.validatePayload(backup,true);c.applyPendingImport();assert.equal(c.state.charges[0].id,'saved');assert.ok(c.tombs('charges').local);assert.equal(c.state.transactions[0].type,'transfer');assert.equal(c.mergeBudget(c.state.budget,{targets:{Transport:100},ts:{Transport:1}}).targets.Transport,undefined);
+test('restoration preserves transfers and propagates omitted budget deletions',()=>{
+ const c=setup();c.state.transactions=[tx({type:'transfer',toAccountId:'b'})];const backup=plain(c.dataPayload());c.state.budget={targets:{Transport:100},ts:{Transport:1}};
+ c.pendingImport=c.validatePayload(backup,true);c.applyPendingImport();assert.equal(c.state.transactions[0].type,'transfer');assert.equal(c.mergeBudget(c.state.budget,{targets:{Transport:100},ts:{Transport:1}}).targets.Transport,undefined);
 });
-test('invalid imports are rejected and legacy backups without charges remain readable',()=>{
+test('invalid imports are rejected; old backups with the removed Compte Charge stay readable',()=>{
  const c=setup(),data=plain(c.dataPayload());assert.throws(()=>c.validatePayload({},true));assert.throws(()=>c.validatePayload({...data,formatVersion:99},true));assert.throws(()=>c.validatePayload({...data,transactions:[tx({amount:'100'})]},true));assert.throws(()=>c.validatePayload({...data,transactions:[tx({date:'2026-02-30'})]},true));assert.throws(()=>c.validatePayload({...data,transactions:[tx({type:'transfer',toAccountId:'missing'})]},true));
- const legacy={...data,formatVersion:2};delete legacy.charges;assert.deepEqual(plain(c.validatePayload(legacy,true).charges),[]);
+ const legacy={...data,formatVersion:2};assert.ok(c.validatePayload(legacy,true));
+ // a backup or a synced file from before the removal: its Compte Charge lines are ignored, even odd ones
+ const old={...data,charges:[{id:'ch',name:'Internet',type:'debit',amount:30,updatedAt:1},{id:'odd'}],tombstones:{charges:{x:1}}};
+ const v=plain(c.validatePayload(old,true));assert.equal(v.charges,undefined);assert.equal(v.tombstones.charges,undefined);
+ c.pendingImport=c.validatePayload(old,true);c.applyPendingImport();assert.equal(plain(c.dataPayload()).charges,undefined);
 });
 test('failed import persistence restores the previous in-memory state',()=>{
  const c=setup(),before=plain(c.dataPayload());const backup=plain(c.dataPayload());backup.accounts[0].name='Imported';c.pendingImport=c.validatePayload(backup,true);c.persist=()=>false;c.applyPendingImport();assert.deepEqual(plain(c.dataPayload()),before);
@@ -69,8 +73,8 @@ test('failed import persistence restores the previous in-memory state',()=>{
 test('chart cutoffs use local calendar months, including Paris UTC offset',()=>{
  const c=setup(),dates=[];c.computeBalanceAt=d=>{dates.push(d);return 0;};c.trendChartSVG();assert.deepEqual(dates,['2026-04-30','2026-05-31','2026-06-30','2026-07-31','2026-08-31','2026-09-22']);
 });
-test('transfer and charge data survive two-device merge and repeated synchronization',()=>{
- const a=setup(),b=setup();a.state.transactions=[tx({type:'transfer',toAccountId:'b',amount:25})];a.state.charges=[{id:'c',name:'Internet',type:'debit',amount:30,updatedAt:1}];b.mergeRemoteIntoState(plain(a.dataPayload()));a.mergeRemoteIntoState(plain(b.dataPayload()));assert.equal(a.state.transactions.length,1);assert.equal(b.accountBalance(b.state.accounts[1]),525);assert.equal(b.state.charges[0].amount,30);assert.equal(a.totalBalance(),1500);
+test('transfer data survive two-device merge and repeated synchronization; old Compte Charge lines are ignored',()=>{
+ const a=setup(),b=setup();a.state.transactions=[tx({type:'transfer',toAccountId:'b',amount:25})];const remote={...plain(a.dataPayload()),charges:[{id:'c',name:'Internet',type:'debit',amount:30,updatedAt:1}]};b.mergeRemoteIntoState(remote);a.mergeRemoteIntoState(plain(b.dataPayload()));assert.equal(a.state.transactions.length,1);assert.equal(b.accountBalance(b.state.accounts[1]),525);assert.equal(b.state.charges,undefined);assert.equal(plain(b.dataPayload()).charges,undefined);assert.equal(a.totalBalance(),1500);
 });
 function pop(overrides={}){return {id:'p',number:'123',name:'Darth Vader',series:'Star Wars',status:'owned',updatedAt:1,...overrides};}
 test('pop collection is validated, searchable, sorted by number and kept apart from balances',()=>{
@@ -186,18 +190,17 @@ test('eBay relay parses listings, filters other numbers and enforces its allowed
   assert.equal((await relay.default.fetch(new Request('https://relay/?q=groot',{headers:{Origin:'https://app.example'}}),{ALLOWED_ORIGIN:'https://app.example'})).status,500);
  }finally{global.fetch=realFetch;}
 });
-function finances(c){return {accounts:c.state.accounts.length,transactions:c.state.transactions.length,recurring:c.state.recurring.length,charges:c.state.charges.length,targets:Object.keys(c.state.budget.targets).length};}
+function finances(c){return {accounts:c.state.accounts.length,transactions:c.state.transactions.length,recurring:c.state.recurring.length,targets:Object.keys(c.state.budget.targets).length};}
 function fill(c){
  c.state.transactions=[tx(),tx({id:'t2',type:'income',amount:50})];c.state.recurring=[rule()];
- c.state.charges=[{id:'ch',name:'Internet',type:'debit',amount:30,updatedAt:1}];
  c.state.pops=[{id:'pop1',number:'61',name:'Vader',status:'owned',updatedAt:1}];c.tombs('pops').gone=5;
  c.state.budget={targets:{Transport:100},ts:{Transport:1}};
 }
 test('reset erases finances with tombstones and keeps the Pop collection, sync settings and display',()=>{
  const c=setup();fill(c);c.sync.token='tok';c.sync.repo='grand-livre-data';c.state.theme='light';
  assert.equal(c.resetFinances(),true);
- assert.deepEqual(finances(c),{accounts:0,transactions:0,recurring:0,charges:0,targets:0});
- for(const [kind,ids] of [['accounts',['a','b']],['transactions',['t','t2']],['recurring',['r']],['charges',['ch']]]) for(const id of ids) assert.ok(c.tombs(kind)[id]>=c.now(),kind+' '+id);
+ assert.deepEqual(finances(c),{accounts:0,transactions:0,recurring:0,targets:0});
+ for(const [kind,ids] of [['accounts',['a','b']],['transactions',['t','t2']],['recurring',['r']]]) for(const id of ids) assert.ok(c.tombs(kind)[id]>=c.now(),kind+' '+id);
  assert.equal(c.state.pops.length,1);assert.equal(c.tombs('pops').gone,5);assert.ok(c.state.budget.ts.Transport>=c.now());
  assert.equal(c.sync.token,'tok');assert.equal(c.sync.repo,'grand-livre-data');assert.equal(c.state.theme,'light');
  assert.equal(c.totalBalance(),0);assert.ok(c.validatePayload(plain(c.dataPayload()),true));
@@ -206,10 +209,10 @@ test('a reset reaches other devices, a device left offline cannot bring the old 
  const a=setup(),b=setup(),stale=setup();fill(a);fill(b);fill(stale);
  a.resetFinances();const after=plain(a.dataPayload());
  b.mergeRemoteIntoState(after);b.materializeRecurring();
- assert.deepEqual(finances(b),{accounts:0,transactions:0,recurring:0,charges:0,targets:0});assert.equal(b.state.pops.length,1);
- a.mergeRemoteIntoState(plain(b.dataPayload()));assert.deepEqual(finances(a),{accounts:0,transactions:0,recurring:0,charges:0,targets:0});
+ assert.deepEqual(finances(b),{accounts:0,transactions:0,recurring:0,targets:0});assert.equal(b.state.pops.length,1);
+ a.mergeRemoteIntoState(plain(b.dataPayload()));assert.deepEqual(finances(a),{accounts:0,transactions:0,recurring:0,targets:0});
  stale.mergeRemoteIntoState(after);stale.materializeRecurring();
- assert.deepEqual(finances(stale),{accounts:0,transactions:0,recurring:0,charges:0,targets:0});
+ assert.deepEqual(finances(stale),{accounts:0,transactions:0,recurring:0,targets:0});
  a.mergeRemoteIntoState(plain(stale.dataPayload()));assert.equal(a.state.transactions.length,0,'nothing resurrected');
 });
 test('if the reset cannot be saved, nothing is lost',()=>{

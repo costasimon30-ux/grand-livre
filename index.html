@@ -110,8 +110,8 @@
   .stat-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px;}
   .stat-tile{padding:24px;}
   .stat-value{font-size:26px;margin-top:12px;letter-spacing:-.03em;}
-  .stat-tile.income .stat-value,.amt.pos,.rec-amount.pos,.rec-account .mono.pos,.rec-group-total.pos,.charge-amount.pos{color:var(--forest);}
-  .stat-tile.expense .stat-value,.amt.neg,.rec-amount.neg,.rec-account .mono.neg,.rec-group-total.neg,.charge-amount.neg{color:var(--clay);}
+  .stat-tile.income .stat-value,.amt.pos,.rec-amount.pos,.rec-account .mono.pos,.rec-group-total.pos{color:var(--forest);}
+  .stat-tile.expense .stat-value,.amt.neg,.rec-amount.neg,.rec-account .mono.neg,.rec-group-total.neg{color:var(--clay);}
   .chart-card,.panel{padding:24px;margin-bottom:16px;min-width:0;}
   .chart-card h3,.panel h3,.form-card h3{font-size:13px;margin-bottom:20px;}
   .chart-card{display:flex;flex-direction:column;justify-content:center;}
@@ -151,15 +151,6 @@
   .budget-row:last-child{border:0;}
   .budget-cat{font-weight:700;font-size:14px;overflow-wrap:anywhere;}
   .budget-nums{color:var(--ink-faint);font-size:12px;margin-top:5px;}
-  .charges-card{padding:6px 24px 18px;}
-  .charge-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line);}
-  .charge-row:last-child{border-bottom:0;}
-  .charge-name{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:14px;font-weight:700;overflow-wrap:anywhere;min-width:0;}
-  .charge-amount{font-size:16px;white-space:nowrap;}
-  .charge-actions{display:flex;gap:8px;}
-  .charge-row-add,.charge-row-edit{grid-template-columns:minmax(0,1fr) 120px 130px auto;}
-  .charge-row-add{padding-top:20px;}
-  .charge-row-edit{background:var(--bg-sunken);padding:16px;margin:8px 0;}
   .tx-cards{display:none;}
   .tx-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line);}
   .tx-card:last-child{border-bottom:0;}
@@ -289,7 +280,7 @@
   .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
   .field{display:flex;flex-direction:column;gap:7px;margin-bottom:18px;min-width:0;}
   .field label{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);}
-  .field input,.field select,.field textarea,.charge-row input,.charge-row select,.filters input,.filters select{width:100%;min-width:0;min-height:44px;padding:11px 12px;border:1px solid var(--line);border-radius:2px;background:var(--bg-sunken);color:var(--ink);}
+  .field input,.field select,.field textarea,.filters input,.filters select{width:100%;min-width:0;min-height:44px;padding:11px 12px;border:1px solid var(--line);border-radius:2px;background:var(--bg-sunken);color:var(--ink);}
   input::placeholder{color:var(--ink-faint);opacity:1;}
   .field input:focus,.field select:focus,.type-opt input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px;}
   .form-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;}
@@ -495,9 +486,8 @@
     .sidebar{padding:12px 20px;padding-top:calc(12px + env(safe-area-inset-top));gap:12px;}.brand{gap:14px;}.brand-name{font-size:12px;}.sidebar-foot{gap:8px;}.sidebar-foot .sync-chip{margin-right:4px;}.sync-chip{max-width:150px;line-height:1.4;}.head-btn{width:44px;height:44px;}.nav-menu{right:20px;left:20px;width:auto;max-width:none;}.nav-btn{min-height:52px;font-size:12px;}
     .topbar{margin:0 20px;padding:24px 0 20px;flex-wrap:wrap;gap:18px;}h1{font-size:26px;}.topbar-actions{width:100%;}.topbar-actions>.btn{width:100%;}
     .content{padding:20px 20px calc(40px + env(safe-area-inset-bottom));}.content[data-page="dashboard"]{display:flex;flex-direction:column;}.hero{padding:26px;min-height:220px;}.hero-value{font-size:clamp(28px,7vw,44px);}.stat-row{gap:10px;}.stat-tile{padding:18px 12px;}.stat-value{font-size:20px;}.hero-label{font-size:9px;letter-spacing:.09em;}
-    .page-head{flex-wrap:wrap;gap:16px;}.page-head>.btn{width:100%;}.field-grid{grid-template-columns:1fr;gap:0;}.field input,.field select,.charge-row input,.charge-row select,.filters input,.filters select{font-size:16px;}
+    .page-head{flex-wrap:wrap;gap:16px;}.page-head>.btn{width:100%;}.field-grid{grid-template-columns:1fr;gap:0;}.field input,.field select,.filters input,.filters select{font-size:16px;}
     .budget-row{grid-template-columns:minmax(0,1fr) auto;gap:12px;}.budget-row>div:first-child{grid-column:1/-1;}.budget-row>.amt{grid-column:1;}.budget-row>.icon-btn{grid-column:2;}.budget-row>div:last-child{grid-column:1/-1;justify-content:flex-end;}.icon-btn{width:44px;height:44px;}
-    .charge-row{grid-template-columns:minmax(0,1fr) auto;}.charge-name{grid-column:1/-1;}.charge-actions{justify-content:flex-end;}.charge-row-add,.charge-row-edit{grid-template-columns:1fr 1fr;}.charge-row-add>input[type=text],.charge-row-edit>input[type=text],.charge-row-add>.charge-actions,.charge-row-edit>.charge-actions{grid-column:1/-1;}.charge-actions .btn{flex:1;}
     .rec-summary{padding:24px;gap:20px 32px;}.rec-group{padding-inline:18px;}.banner,.backup-banner{margin-inline:20px;}.backup-actions{flex-wrap:wrap;width:100%;}.backup-actions>.btn{flex:1;}.form-card,.card-pad{padding:20px;}.bar-row{grid-template-columns:minmax(65px,1fr) minmax(40px,1fr) auto;gap:8px;}
   }
   @media(max-width:480px){.pop-suggest-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pop-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pop-body{padding:10px 12px 2px;}.pop-name{font-size:13px;}.pop-actions{padding:8px;gap:4px;}.pop-actions .icon-btn{width:40px;height:40px;}}
@@ -546,7 +536,7 @@
     --press:inset 0 2px 5px rgba(20,24,22,.12);
   }
   .card{border-color:var(--edge);border-radius:var(--radius);box-shadow:var(--shadow-1);background-image:linear-gradient(180deg,var(--sheen),transparent 70%);}
-  #tx-table-card,.charges-card,.rec-group,.pop-card{overflow:hidden;}
+  #tx-table-card,.rec-group,.pop-card{overflow:hidden;}
   .hero{background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--forest) 16%,transparent),transparent 58%),linear-gradient(160deg,var(--bg-sunken),var(--bg-raised));box-shadow:var(--shadow-2);}
   .stat-tile.income{background-image:linear-gradient(120deg,color-mix(in srgb,var(--forest) 12%,transparent),transparent 65%);}
   .stat-tile.expense{background-image:linear-gradient(120deg,color-mix(in srgb,var(--clay) 12%,transparent),transparent 65%);}
@@ -556,7 +546,7 @@
   .btn-primary{box-shadow:0 1px 2px rgba(0,0,0,.25),0 6px 16px -8px rgba(0,0,0,.6);}
   :root:not([data-theme="light"]) .btn-primary{background:linear-gradient(180deg,#464C55,#383D44);}
   .btn:not(:disabled):active,.icon-btn:active,.head-btn:active,.pop-suggest:active{transform:scale(.97);box-shadow:var(--press);}
-  .field input,.field select,.field textarea,.charge-row input,.charge-row select,.filters input,.filters select,.classify{border-radius:var(--radius-sm);}
+  .field input,.field select,.field textarea,.filters input,.filters select,.classify{border-radius:var(--radius-sm);}
   .cat-chip,.pay-badge,.type-opt span{border-radius:6px;}
   .nav-menu{border-radius:16px;border-color:var(--edge);box-shadow:var(--shadow-2);}
   .nav-btn{border-radius:10px;}
@@ -723,7 +713,7 @@
   <div class="card modal-card">
     <h3>Importer ces données ?</h3>
     <p class="muted" id="import-summary" style="margin:8px 0;"></p>
-    <p class="faint small">Cela remplace les données de cet appareil, y compris Compte Charge et la collection Pop. Si la synchronisation est active, ces changements seront aussi envoyés à GitHub et aux autres appareils. Exporte une sauvegarde avant de continuer.</p>
+    <p class="faint small">Cela remplace les données de cet appareil, y compris la collection Pop. Si la synchronisation est active, ces changements seront aussi envoyés à GitHub et aux autres appareils. Exporte une sauvegarde avant de continuer.</p>
     <div class="form-actions">
       <button class="btn btn-primary" data-act="confirm-import">Remplacer mes données</button>
       <button class="btn btn-ghost" data-act="cancel-import">Annuler</button>
@@ -770,7 +760,6 @@ var NAV = [
   {id:'transactions', label:'Transactions', icon:'swap'},
   {id:'recurring', label:'Récurrent', icon:'repeat'},
   {id:'accounts', label:'Comptes', icon:'wallet'},
-  {id:'charges', label:'Compte Charge', icon:'receipt'},
   {id:'loans', label:'Crédits', icon:'bank'},
   {id:'owed', label:'Ce que je dois', icon:'heart'},
   {id:'pops', label:'Collection Pop', icon:'star'},
@@ -792,7 +781,6 @@ function icon(name){
     pause:'<rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/>',
     play:'<path d="M6 4.5v15l14-7.5-14-7.5Z"/>',
     book:'<path d="M4 5.2C4 4.5 4.6 4 5.3 4H12v16H5.3c-.7 0-1.3-.5-1.3-1.2V5.2Z"/><path d="M20 5.2C20 4.5 19.4 4 18.7 4H12v16h6.7c.7 0 1.3-.5 1.3-1.2V5.2Z"/>',
-    receipt:'<path d="M6 3.2h12a.8.8 0 0 1 .8.8v16.3l-2.6-1.5-2.6 1.5-2.6-1.5-2.6 1.5-2.6-1.5V4a.8.8 0 0 1 .8-.8Z"/><path d="M9 8.2h6"/><path d="M9 12.2h6"/>',
     gear:'<circle cx="12" cy="12" r="3.1"/><path d="M19.4 14.5a1.5 1.5 0 0 0 .3 1.7l.1.1a1.8 1.8 0 1 1-2.6 2.6l-.1-.1a1.5 1.5 0 0 0-1.7-.3 1.5 1.5 0 0 0-.9 1.4v.2a1.8 1.8 0 1 1-3.6 0v-.1a1.5 1.5 0 0 0-1-1.4 1.5 1.5 0 0 0-1.7.3l-.1.1a1.8 1.8 0 1 1-2.6-2.6l.1-.1a1.5 1.5 0 0 0 .3-1.7 1.5 1.5 0 0 0-1.4-.9h-.2a1.8 1.8 0 1 1 0-3.6h.1a1.5 1.5 0 0 0 1.4-1 1.5 1.5 0 0 0-.3-1.7l-.1-.1a1.8 1.8 0 1 1 2.6-2.6l.1.1a1.5 1.5 0 0 0 1.7.3h.1a1.5 1.5 0 0 0 .9-1.4v-.2a1.8 1.8 0 1 1 3.6 0v.1a1.5 1.5 0 0 0 .9 1.4 1.5 1.5 0 0 0 1.7-.3l.1-.1a1.8 1.8 0 1 1 2.6 2.6l-.1.1a1.5 1.5 0 0 0-.3 1.7v.1a1.5 1.5 0 0 0 1.4.9h.2a1.8 1.8 0 1 1 0 3.6h-.1a1.5 1.5 0 0 0-1.4.9Z"/>',
     cloud:'<path d="M17.5 18.5H7a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6 3.7 3.7 0 0 1-.4 7.4Z"/>',
     check:'<path d="M4.5 12.5l5 5 10-11"/>',
@@ -815,14 +803,13 @@ var state = {
   accounts:[],
   transactions:[],
   recurring:[],
-  charges:[],          /* lignes du compte charges, indépendantes des transactions */
   pops:[],             /* collection de figurines Funko Pop, sans lien avec les comptes */
   debts:[],            /* ce que je dois à ma compagne : avances (debt) et remboursements (repay) */
   loans:[],            /* crédits : échéancier importé ou calculé */
   budget:{targets:{}, updatedAt:0},
   /* Ce qui a été supprimé, et quand. Sans cette trace, une suppression faite
      sur un appareil serait ressuscitée par l'autre à la fusion suivante. */
-  tombstones:{accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}, debts:{}, loans:{}},
+  tombstones:{accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}},
   meta:{lastExportAt:null, snoozeUntil:null},
   loaded:false,
   storageAvailable:true,
@@ -830,7 +817,6 @@ var state = {
   showTxForm:false, editTxId:null,
   showRecurringForm:false, editRecurringId:null,
   txFilters:{account:'all', category:'all', type:'all', search:''},
-  editChargeId:null,
   showPopForm:false, editPopId:null, popPrefill:null,
   popFilters:{search:'', status:'all'},
   festive:'auto',      /* thème de Noël : 'auto' (1er décembre – 6 janvier), 'on' ou 'off' */
@@ -867,7 +853,7 @@ var syncTimer = null;
 function now(){ return Date.now(); }
 function stamp(rec){ rec.updatedAt = now(); return rec; }
 function tombs(kind){
-  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, charges:{}, pops:{}, debts:{}, loans:{}};
+  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}};
   if(!state.tombstones[kind]) state.tombstones[kind] = {};
   return state.tombstones[kind];
 }
@@ -973,7 +959,11 @@ function validatePayload(input, checkReferences){
   if(!object(input) || (input.app && input.app!=='grand-livre')) fail('ce fichier ne correspond pas à Grand Livre.');
   if(input.formatVersion!==undefined && (!Number.isInteger(input.formatVersion) || input.formatVersion<1 || input.formatVersion>4)) fail('version de sauvegarde non prise en charge. Mets l’application à jour.');
   var data=JSON.parse(JSON.stringify(input));
-  ['accounts','transactions','recurring','charges','pops','debts','loans'].forEach(function(kind){
+  /* l'ancien « Compte Charge » a été retiré : ses lignes, dans une vieille
+     sauvegarde ou dans la synchro, sont simplement ignorées */
+  delete data.charges;
+  if(object(data.tombstones)) delete data.tombstones.charges;
+  ['accounts','transactions','recurring','pops','debts','loans'].forEach(function(kind){
     if(data[kind]===undefined && kind!=='accounts' && kind!=='transactions') data[kind]=[];
     if(!Array.isArray(data[kind])) fail('collection '+kind+' absente ou incorrecte.');
     var seen=new Set();
@@ -1000,7 +990,6 @@ function validatePayload(input, checkReferences){
     if(!id(r.accountId)||!['income','expense'].includes(r.type)||!money(r.amount,true)||!Number.isInteger(r.day)||r.day<1||r.day>31||!validDate(r.startDate)||typeof r.active!=='boolean'||!text(r.category)||(r.note!==undefined&&!text(r.note))||(r.effectiveFrom!==undefined&&!validDate(r.effectiveFrom))) fail('récurrence incorrecte.');
     if(checkReferences&&!accounts.has(r.accountId)) fail('une récurrence référence un compte absent.');
   });
-  data.charges.forEach(function(c){if(!text(c.name)||!c.name.trim()||!['debit','income'].includes(c.type)||!money(c.amount,true)) fail('ligne Compte Charge incorrecte.');});
   data.pops.forEach(function(p){
     if(!text(p.number)||!p.number.trim()||!text(p.name)||!p.name.trim()||!['owned','wanted'].includes(p.status)||(p.series!==undefined&&!text(p.series))||(p.note!==undefined&&!text(p.note))) fail('Pop de la collection incorrecte.');
     if((p.photoId!==undefined&&!id(p.photoId))||(p.photoUrl!==undefined&&!validPhotoUrl(p.photoUrl))) fail('photo de Pop incorrecte.');
@@ -1021,7 +1010,7 @@ function validatePayload(input, checkReferences){
   Object.keys(data.budget.targets).forEach(function(k){if(!money(data.budget.targets[k],false)||data.budget.targets[k]<0) fail('objectif incorrect.');});
   Object.keys(data.budget.ts).forEach(function(k){if(!timestamp(data.budget.ts[k])) fail('horodatage de budget incorrect.');});
   data.tombstones=data.tombstones||{};if(!object(data.tombstones)) fail('suppressions incorrectes.');
-  ['accounts','transactions','recurring','charges','pops','debts','loans'].forEach(function(kind){
+  ['accounts','transactions','recurring','pops','debts','loans'].forEach(function(kind){
     var tomb=data.tombstones[kind]||{};if(!object(tomb)) fail('suppressions incorrectes.');
     Object.keys(tomb).forEach(function(k){if(!id(k)||!timestamp(tomb[k])) fail('suppression incorrecte.');});data.tombstones[kind]=tomb;
   });
@@ -1061,8 +1050,6 @@ function normalizeState(){
   adoptRecords(state.accounts);
   adoptRecords(state.transactions);
   adoptRecords(state.recurring);
-  if(!Array.isArray(state.charges)) state.charges = [];
-  adoptRecords(state.charges);
   if(!Array.isArray(state.pops)) state.pops = [];
   adoptRecords(state.pops);
   if(!Array.isArray(state.debts)) state.debts = [];
@@ -1073,7 +1060,7 @@ function normalizeState(){
   if(!state.budget.targets) state.budget.targets = {};
   if(!state.budget.ts) state.budget.ts = {};
   if(!state.tombstones) state.tombstones = {};
-  ['accounts','transactions','recurring','charges','pops','debts','loans'].forEach(function(k){
+  ['accounts','transactions','recurring','pops','debts','loans'].forEach(function(k){
     if(!state.tombstones[k]) state.tombstones[k] = {};
   });
 }
@@ -1086,7 +1073,6 @@ function loadState(){
       state.accounts = parsed.accounts || [];
       state.transactions = parsed.transactions || [];
       state.recurring = parsed.recurring || [];
-      state.charges = parsed.charges || [];
       state.pops = parsed.pops || [];
       state.debts = parsed.debts || [];
       state.loans = parsed.loans || [];
@@ -1107,7 +1093,7 @@ function dataPayload(){
   return {
     app:'grand-livre', formatVersion:4,
     accounts:state.accounts, transactions:state.transactions, recurring:state.recurring,
-    charges:state.charges, pops:state.pops, debts:state.debts, loans:state.loans, budget:state.budget, tombstones:state.tombstones
+    pops:state.pops, debts:state.debts, loans:state.loans, budget:state.budget, tombstones:state.tombstones
   };
 }
 function persist(opts){
@@ -1597,34 +1583,6 @@ function renderInboxStatus(){
     : '<p class="faint small" style="margin:0;">Configure d’abord la synchronisation : les paiements passent par ton dépôt privé.</p>';
 }
 
-/* ---------- compte charges ---------- */
-function createCharge(data){
-  data.id = genId();
-  data.createdAt = new Date().toISOString();
-  stamp(data);
-  state.charges.push(data);
-  if(persist()) showToast('Ligne ajoutée.');
-}
-function updateCharge(id, data){
-  var c = state.charges.find(function(x){return x.id===id;});
-  if(!c) return;
-  Object.assign(c, data);
-  stamp(c);
-  if(persist()) showToast('Ligne modifiée.');
-}
-function deleteCharge(id){
-  markDeleted('charges', id);
-  state.charges = state.charges.filter(function(c){return c.id!==id;});
-  if(persist()) showToast('Ligne supprimée.');
-}
-function chargesTotals(){
-  var debit = 0, income = 0;
-  (state.charges||[]).forEach(function(c){
-    if(c.type === 'income') income += c.amount; else debit += c.amount;
-  });
-  return {debit:debit, income:income, net:income - debit};
-}
-
 /* ---------- recurring (échéances périodiques) ---------- */
 function pad2(n){ return (n<10?'0':'')+n; }
 function daysInMonth(year, month){ return new Date(year, month, 0).getDate(); }
@@ -1811,7 +1769,7 @@ function forecastHTML(){
     '<div class="rec-figure"><span class="hero-label">Revenus à venir</span><span class="rec-amount mono pos">+'+fmtMoney(f.income)+'</span></div>'+
     '<div class="rec-figure"><span class="hero-label">Dépenses à venir</span><span class="rec-amount mono neg">−'+fmtMoney(f.expense)+'</span></div>'+
     '<div class="rec-accounts">'+f.accounts.map(function(a){return '<span class="rec-account">'+escapeHtml(a.name)+' <span class="mono '+(a.balance<0?'neg':'')+'">'+fmtMoney(a.balance)+'</span></span>';}).join('')+'</div>'+
-    '<p class="faint small rec-note">'+f.count+' opération(s) connue(s) à venir : saisies futures et récurrences actives. Hors dépenses non saisies et lignes « Compte Charge ».</p></section>';
+    '<p class="faint small rec-note">'+f.count+' opération(s) connue(s) à venir : saisies futures et récurrences actives. Hors dépenses non saisies.</p></section>';
 }
 
 /* ---------- reste à vivre ----------
@@ -2826,13 +2784,12 @@ var QUICK_ADD = {
   transactions:['new-tx','Nouvelle transaction'],
   recurring:['new-recurring','Nouvelle récurrence'],
   accounts:['new-account','Nouveau compte'],
-  charges:['charge-focus-add','Nouvelle ligne'],
   pops:['new-pop','Nouvelle Pop'],
   owed:['owed-add','Ajouter une avance'],
   loans:['loan-new','Nouveau crédit']
 };
 function pageTitle(p){
-  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', charges:'Compte Charge', loans:'Crédits', owed:'Ce que je dois', pops:'Collection Pop', settings:'Réglages'}[p];
+  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', loans:'Crédits', owed:'Ce que je dois', pops:'Collection Pop', settings:'Réglages'}[p];
 }
 /* ---------- menu burger ---------- */
 function menuOpen(){ return !document.getElementById('nav-menu').hidden; }
@@ -2896,7 +2853,6 @@ function renderPageShell(){
   else if(state.page==='accounts') renderAccountsPage();
   else if(state.page==='transactions') renderTransactionsPage();
   else if(state.page==='recurring') renderRecurringPage();
-  else if(state.page==='charges') renderChargesPage();
   else if(state.page==='loans') renderLoansPage();
   else if(state.page==='owed') renderOwedPage();
   else if(state.page==='pops') renderPopsPage();
@@ -3516,90 +3472,6 @@ function renderTransactionsTable(){
         '</td></tr>';
     }).join('')+
   '</tbody></table></div>';
-}
-
-/* ---------- page Compte Charge ---------- */
-function renderChargesPage(){
-  var c = document.getElementById('content');
-  c.innerHTML =
-    '<div class="page-head"><div><p class="muted">Les lignes de ton compte charges. Un débit se soustrait du total, un revenu s\u2019y ajoute.</p></div></div>'+
-    '<div id="charges-summary"></div>'+
-    '<div id="charges-card"></div>';
-  renderChargesSummary();
-  renderChargesCard();
-}
-
-function renderChargesSummary(){
-  var wrap = document.getElementById('charges-summary');
-  if(!wrap) return;
-  var t = chargesTotals();
-  var n = (state.charges||[]).length;
-  wrap.innerHTML = '<div class="card rec-summary">'+
-    '<div class="rec-figure">'+
-      '<span class="hero-label">Total</span>'+
-      '<span class="rec-amount mono '+(t.net>=0?'pos':'neg')+'">'+(t.net>0?'+':(t.net<0?'-':''))+fmtMoney(Math.abs(t.net))+'</span>'+
-    '</div>'+
-    '<div class="rec-figure">'+
-      '<span class="hero-label">Débits</span>'+
-      '<span class="rec-amount mono neg">-'+fmtMoney(t.debit)+'</span>'+
-    '</div>'+
-    '<div class="rec-figure">'+
-      '<span class="hero-label">Revenus</span>'+
-      '<span class="rec-amount mono pos">+'+fmtMoney(t.income)+'</span>'+
-    '</div>'+
-    '<p class="faint small rec-note">'+n+' ligne'+(n>1?'s':'')+' dans ce compte.</p>'+
-  '</div>';
-}
-
-function chargeTypeSelect(id, value){
-  return '<select id="'+id+'" class="charge-type" name="type">'+
-    '<option value="debit"'+(value!=='income'?' selected':'')+'>Débit</option>'+
-    '<option value="income"'+(value==='income'?' selected':'')+'>Revenu</option>'+
-  '</select>';
-}
-
-function renderChargesCard(){
-  var wrap = document.getElementById('charges-card');
-  if(!wrap) return;
-  var rows = (state.charges||[]).map(function(c){
-    var key = 'chg:'+c.id;
-    /* ligne en cours de modification : elle devient éditable sur place */
-    if(state.editChargeId === c.id){
-      return '<form class="charge-row charge-row-edit" id="charge-edit-form" data-id="'+c.id+'">'+
-        '<input type="text" name="name" value="'+escapeHtml(c.name)+'" maxlength="60" required aria-label="Nom de la ligne">'+
-        chargeTypeSelect('chg-edit-type', c.type)+
-        '<input type="number" name="amount" step="0.01" min="0" value="'+escapeHtml(c.amount)+'" required aria-label="Montant">'+
-        '<div class="charge-actions">'+
-          '<button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>'+
-          '<button type="button" class="btn btn-ghost btn-sm" data-act="charge-cancel">Annuler</button>'+
-        '</div>'+
-      '</form>';
-    }
-    var signed = (c.type==='income' ? '+' : '-')+fmtMoney(c.amount);
-    return '<div class="charge-row">'+
-      '<div class="charge-name">'+escapeHtml(c.name)+
-        '<span class="cat-chip">'+(c.type==='income'?'Revenu':'Débit')+'</span></div>'+
-      '<div class="charge-amount mono '+(c.type==='income'?'pos':'neg')+'">'+signed+'</div>'+
-      '<div class="charge-actions">'+
-        '<button class="icon-btn" data-act="charge-edit" data-id="'+c.id+'" title="Modifier">'+icon('edit')+'</button>'+
-        '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="charge-del" data-id="'+c.id+'" title="Supprimer">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
-      '</div>'+
-    '</div>';
-  }).join('');
-
-  var empty = '<div class="empty">Aucune ligne pour le moment — ajoute la première ci-dessous.</div>';
-
-  /* la ligne de saisie reste toujours en bas : ajouter doit être immédiat */
-  var addRow = '<form class="charge-row charge-row-add" id="charge-add-form">'+
-    '<input type="text" name="name" id="chg-new-name" placeholder="Nom de la ligne" maxlength="60" required aria-label="Nom de la ligne">'+
-    chargeTypeSelect('chg-new-type', 'debit')+
-    '<input type="number" name="amount" id="chg-new-amount" step="0.01" min="0" placeholder="0,00" required aria-label="Montant">'+
-    '<div class="charge-actions">'+
-      '<button type="submit" class="btn btn-primary btn-sm">'+icon('plus')+' Ajouter</button>'+
-    '</div>'+
-  '</form>';
-
-  wrap.innerHTML = '<div class="card charges-card">'+(rows || empty)+addRow+'</div>';
 }
 
 /* ================= COLLECTION POP =================
@@ -4933,12 +4805,12 @@ function renderSettingsPage(){
     '</div>'+
     '<div class="card card-pad settings-section danger-zone">'+
       '<h3>Repartir de zéro</h3>'+
-      '<p class="lead">Efface tes finances sur tous tes appareils : comptes, transactions, récurrences, Compte Charge et budget. La collection Pop et les réglages restent. Une sauvegarde complète est faite juste avant.</p>'+
+      '<p class="lead">Efface tes finances sur tous tes appareils : comptes, transactions, récurrences, crédits, ce que je dois et budget. La collection Pop et les réglages restent. Une sauvegarde complète est faite juste avant.</p>'+
       '<button class="btn btn-danger" data-act="reset-open">Tout remettre à zéro…</button>'+
     '</div>'+
     '<div class="card card-pad settings-section">'+
       '<h3>Sur cet appareil</h3>'+
-      '<p class="lead" style="margin-bottom:0;">'+state.accounts.length+' compte(s), '+state.transactions.length+' transaction(s), '+state.recurring.length+' récurrence(s), '+state.charges.length+' ligne(s) Compte Charge et '+state.pops.length+' Pop enregistrés dans ce navigateur.</p>'+
+      '<p class="lead" style="margin-bottom:0;">'+state.accounts.length+' compte(s), '+state.transactions.length+' transaction(s), '+state.recurring.length+' récurrence(s) et '+state.pops.length+' Pop enregistrés dans ce navigateur.</p>'+
     '</div>';
   renderSyncPanel();
   renderInboxStatus();
@@ -5095,15 +4967,14 @@ function mergeRemoteIntoState(remote){
   var a=mergeCollection(state.accounts,tombs('accounts'),remote.accounts,rTomb.accounts);
   var t=mergeCollection(state.transactions,tombs('transactions'),remote.transactions,rTomb.transactions);
   var r=mergeCollection(state.recurring,tombs('recurring'),remote.recurring,rTomb.recurring);
-  var ch=mergeCollection(state.charges,tombs('charges'),remote.charges,rTomb.charges);
   var po=mergeCollection(state.pops,tombs('pops'),remote.pops,rTomb.pops);
   var de=mergeCollection(state.debts||[],tombs('debts'),remote.debts,rTomb.debts);
   var lo=mergeCollection(state.loans||[],tombs('loans'),remote.loans,rTomb.loans);
-  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,charges:ch.records,pops:po.records,debts:de.records,loans:lo.records,
-    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,charges:ch.tombstones,pops:po.tombstones,debts:de.tombstones,loans:lo.tombstones},budget:mergeBudget(state.budget,remote.budget)});
+  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,pops:po.records,debts:de.records,loans:lo.records,
+    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,pops:po.tombstones,debts:de.tombstones,loans:lo.tombstones},budget:mergeBudget(state.budget,remote.budget)});
   merged=validatePayload(merged,true);
   state.accounts=merged.accounts;state.transactions=merged.transactions.sort(function(x,y){return x.date<y.date?1:(x.date>y.date?-1:0);});
-  state.recurring=merged.recurring;state.charges=merged.charges;state.pops=merged.pops;state.debts=merged.debts;state.loans=merged.loans;state.tombstones=merged.tombstones;state.budget=merged.budget;
+  state.recurring=merged.recurring;state.pops=merged.pops;state.debts=merged.debts;state.loans=merged.loans;state.tombstones=merged.tombstones;state.budget=merged.budget;
 }
 
 /* Empreinte stable d'un jeu de données : sert à savoir si la fusion a changé
@@ -5122,7 +4993,6 @@ function signature(payload){
     collSig(payload.accounts, tb.accounts),
     collSig(payload.transactions, tb.transactions),
     collSig(payload.recurring, tb.recurring),
-    collSig(payload.charges, tb.charges),
     collSig(payload.pops, tb.pops),
     collSig(payload.debts, tb.debts),
     collSig(payload.loans, tb.loans),
@@ -5515,13 +5385,13 @@ function snoozeBackupReminder(){
 }
 
 /* ---------- tout remettre à zéro ----------
-   Efface les finances (comptes, transactions, récurrences, Compte Charge,
-   budget) sur tous les appareils, après une sauvegarde complète. La collection
+   Efface les finances (comptes, transactions, récurrences, crédits, ce que
+   je dois, budget) sur tous les appareils, après une sauvegarde complète. La collection
    Pop, les réglages de synchro et l'affichage ne sont pas touchés.
    Chaque élément effacé reçoit une marque de suppression datée de maintenant :
    à la synchro, elle l'emporte sur toute copie plus ancienne, si bien qu'un
    appareil resté éteint ne peut pas faire revenir les anciennes données. */
-var RESET_KINDS = ['accounts','transactions','recurring','charges','debts','loans'];
+var RESET_KINDS = ['accounts','transactions','recurring','debts','loans'];
 var RESET_WORD = 'EFFACER';
 var resetFlow = null;   /* {step:'intro'|'busy'|'confirm', error, file, repoPath} */
 
@@ -5543,7 +5413,6 @@ function resetFinances(){
   state.showAccountForm = false; state.editAccountId = null;
   state.showTxForm = false; state.editTxId = null;
   state.showRecurringForm = false; state.editRecurringId = null;
-  state.editChargeId = null;
   state.txFilters = {account:'all', category:'all', type:'all', search:''};
   if(persist()) return true;
   /* rien n'a pu être enregistré : on remet l'état d'avant, intact */
@@ -5555,7 +5424,7 @@ function resetFinances(){
 
 function resetCounts(){
   return state.accounts.length+' compte(s), '+state.transactions.length+' transaction(s), '+
-    state.recurring.length+' récurrence(s) et '+state.charges.length+' ligne(s) Compte Charge';
+    state.recurring.length+' récurrence(s)';
 }
 /* La copie de sécurité se range à côté du fichier de données, dans le même dépôt privé. */
 function backupRepoPath(date){
@@ -5730,7 +5599,6 @@ function importDataFromFile(file){
         accounts: Array.isArray(data.accounts) ? data.accounts : [],
         transactions: Array.isArray(data.transactions) ? data.transactions : [],
         recurring: Array.isArray(data.recurring) ? data.recurring : [],
-        charges: Array.isArray(data.charges) ? data.charges : [],
         pops: Array.isArray(data.pops) ? data.pops : [],
         debts: Array.isArray(data.debts) ? data.debts : [],
         loans: Array.isArray(data.loans) ? data.loans : [],
@@ -5740,7 +5608,7 @@ function importDataFromFile(file){
       if(!imp.budget.targets) imp.budget.targets = {};
       pendingImport = imp;
       document.getElementById('import-summary').textContent =
-        imp.accounts.length+' compte(s), '+imp.transactions.length+' transaction(s), '+imp.recurring.length+' récurrence(s), '+imp.charges.length+' ligne(s) Compte Charge, '+imp.pops.length+' Pop trouvés dans ce fichier.';
+        imp.accounts.length+' compte(s), '+imp.transactions.length+' transaction(s), '+imp.recurring.length+' récurrence(s), '+imp.pops.length+' Pop trouvés dans ce fichier.';
       document.getElementById('import-confirm').hidden = false;
     } catch(err){
       showToast("Impossible de lire ce fichier : "+err.message, true);
@@ -5759,7 +5627,7 @@ function applyPendingImport(){
      qui existait ici sans figurer dans le fichier — sans quoi la synchro
      rapatrierait depuis GitHub les lignes que l'import voulait justement
      remplacer. */
-  ['accounts','transactions','recurring','charges','pops','debts','loans'].forEach(function(kind){
+  ['accounts','transactions','recurring','pops','debts','loans'].forEach(function(kind){
     var importedIds = {};
     pendingImport[kind].forEach(function(r){ r.updatedAt = t; if(r.id) importedIds[r.id] = 1; });
     var graveyard = tombs(kind);
@@ -5775,7 +5643,6 @@ function applyPendingImport(){
   state.accounts = pendingImport.accounts;
   state.transactions = pendingImport.transactions;
   state.recurring = pendingImport.recurring;
-  state.charges = pendingImport.charges;
   state.pops = pendingImport.pops;
   state.debts = pendingImport.debts || [];
   state.loans = pendingImport.loans || [];
@@ -5803,7 +5670,7 @@ function applyPendingImport(){
 var motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 var currentTransition = null;
 var transitionQueue = Promise.resolve();
-var animatedActions = new Set(['nav','quick-add','toggle-theme','toggle-account-form','toggle-tx-form','toggle-recurring-form','edit-account','edit-tx','edit-recurring','charge-edit','charge-cancel','rec-groupby','toggle-pop-form','edit-pop','pop-add-from-search','pop-suggest-pick','new-tx','new-recurring','new-account','new-pop']);
+var animatedActions = new Set(['nav','quick-add','toggle-theme','toggle-account-form','toggle-tx-form','toggle-recurring-form','edit-account','edit-tx','edit-recurring','rec-groupby','toggle-pop-form','edit-pop','pop-add-from-search','pop-suggest-pick','new-tx','new-recurring','new-account','new-pop']);
 
 var startupAnimation = null;
 
@@ -5884,7 +5751,6 @@ function handleAction(btn, act){
   else if(act==='new-recurring'){ state.showRecurringForm = true; state.editRecurringId = null; renderRecurringForm(); focusFormSlot('recurring-form-slot', 'rf-amount'); }
   else if(act==='new-account'){ state.showAccountForm = true; state.editAccountId = null; renderAccountForm(); focusFormSlot('account-form-slot', 'af-name'); }
   else if(act==='new-pop'){ openPopForm(null, null); }
-  else if(act==='charge-focus-add'){ var chg = document.getElementById('chg-new-name'); if(chg){ chg.scrollIntoView({behavior:'smooth', block:'center'}); chg.focus(); } }
   else if(act==='quick-add'){ navigateTo('transactions'); state.showTxForm = true; state.editTxId = null; renderPageShell(); document.getElementById('tf-amount') && document.getElementById('tf-amount').focus(); }
   else if(act==='toggle-account-form'){ state.showAccountForm = !state.showAccountForm; if(!state.showAccountForm) state.editAccountId=null; renderAccountForm(); }
   else if(act==='toggle-tx-form'){ state.showTxForm = !state.showTxForm; if(!state.showTxForm) state.editTxId=null; renderTransactionForm(); }
@@ -6001,18 +5867,6 @@ function handleAction(btn, act){
   }
   else if(act==='backup-now'){ exportData(); }
   else if(act==='backup-later'){ snoozeBackupReminder(); }
-  else if(act==='charge-edit'){
-    state.editChargeId = btn.getAttribute('data-id');
-    renderChargesCard();
-    var f = document.getElementById('charge-edit-form');
-    if(f) f.querySelector('input[name=name]').focus();
-  }
-  else if(act==='charge-cancel'){ state.editChargeId = null; renderChargesCard(); }
-  else if(act==='charge-del'){
-    var cid = btn.getAttribute('data-id'); var ckey = 'chg:'+cid;
-    if(armed.has(ckey)){ armed.delete(ckey); deleteCharge(cid); renderChargesCard(); renderChargesSummary(); }
-    else { armed.add(ckey); renderChargesCard(); setTimeout(function(){ if(armed.has(ckey)){ armed.delete(ckey); renderChargesCard(); } }, 4000); }
-  }
   else if(act==='rec-groupby'){
     var mode = btn.getAttribute('data-mode');
     if(mode !== state.recGroupBy){
@@ -6195,31 +6049,6 @@ document.addEventListener('change', function(e){
 
 document.addEventListener('submit', function(e){
   var form = e.target;
-  if(form.id==='charge-add-form'){
-    e.preventDefault();
-    var fa = new FormData(form);
-    var nameA = (fa.get('name')||'').trim();
-    var amtA = Math.abs(parseFloat(fa.get('amount'))||0);
-    if(!nameA || !amtA) return;
-    createCharge({name:nameA, type:fa.get('type')==='income'?'income':'debit', amount:amtA});
-    renderChargesCard();
-    renderChargesSummary();
-    var ni = document.getElementById('chg-new-name');
-    if(ni) ni.focus();
-    return;
-  }
-  if(form.id==='charge-edit-form'){
-    e.preventDefault();
-    var fe = new FormData(form);
-    var nameE = (fe.get('name')||'').trim();
-    var amtE = Math.abs(parseFloat(fe.get('amount'))||0);
-    if(!nameE || !amtE) return;
-    updateCharge(form.getAttribute('data-id'), {name:nameE, type:fe.get('type')==='income'?'income':'debit', amount:amtE});
-    state.editChargeId = null;
-    renderChargesCard();
-    renderChargesSummary();
-    return;
-  }
   if(form.id==='pop-relay-form'){
     e.preventDefault();
     var relay = String(new FormData(form).get('relay')||'').trim().replace(/\/+$/,'');
