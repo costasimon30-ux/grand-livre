@@ -634,3 +634,20 @@ test('credits: an existing loan can be edited without losing its schedule',()=>{
  c.updateLoan('L1',{name:'',principal:0,rate:NaN});assert.equal(loan.name,'Prêt voiture','empty name ignored');assert.equal(loan.principal,1200);assert.equal(loan.rate,undefined);
  assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
 });
+test('credits: a schedule with insurance, deferred months (REP) and yearly totals is read correctly',()=>{
+ const c=setup();const fr=n=>n.toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,' ');
+ // fictional loan: 3 000 €, 5 %, insurance 4,00 € a month, months 3 and 6 deferred
+ const base=c.computeLoanSchedule(3000,5,12,'2026-01-04'),rows=[];let rep=0;
+ base.forEach((r,i)=>{const deferred=(i===2||i===5);if(deferred)rep+=Math.round((r[1]+4)*100)/100;rows.push({n:deferred?'REP':String(i+1).padStart(3,'0'),date:r[0],pay:deferred?null:Math.round((r[1]+4)*100)/100,cap:r[2],int:r[3],ins:4,rem:r[4],rep:rep||null});});
+ let text="N° d'échéance\nDate d'échéance\nMontant de votre mensualité (en €)\nCapital amorti (en €)\nIntérêts (en €)\nPrime assurance mensuelle (en €)\nCapital restant dû (en €)\nMensualité(s) reportée(s)* (en €)\n";
+ rows.forEach((r,i)=>{text+=r.n+'\n'+r.date.slice(8,10)+'/'+r.date.slice(5,7)+'/'+r.date.slice(0,4)+'\n'+(r.pay?fr(r.pay)+'\n':'')+fr(r.cap)+'\n'+fr(r.int)+'\n'+fr(r.ins)+'\n'+fr(r.rem)+'\n'+(r.rep?fr(r.rep)+'\n':'');
+  if(i===5) text+="TOTAL DES INTERETS DE L'ANNEE 2026 :\n"+fr(77.77)+"\nTOTAL DES PRIMES D'ASSURANCE DE L'ANNEE 2026 :\n"+fr(24)+"\n";});
+ const p=plain(c.parseLoanText(text));
+ assert.equal(p.rows.length,12);assert.equal(p.principalFromHeader,undefined);
+ rows.forEach((r,i)=>{const got=p.rows[i];assert.equal(got[0],r.date);assert.equal(got[1],r.pay||0,'payment '+i);assert.equal(got[2],r.cap);assert.equal(got[3],r.int);assert.equal(got[4],r.rem);assert.equal(got[5],4);assert.equal(got[6]||0,r.rep||0,'deferred '+i);});
+ const loan={id:'X',name:'Prêt test',principal:3000,schedule:p.rows,accountId:'a',recordFrom:'2026-01-01'};c.state.loans=[loan];
+ const st=c.loanStatus(loan,'2026-07-10');assert.equal(st.deferredCount,2);assert.equal(st.deferred,rows[6].rep);assert.equal(st.insuranceTotal,48);assert.equal(st.insuranceLeft,20);
+ assert.equal(st.remainingToPay,Math.round((rows.slice(7).reduce((s,r)=>s+r.pay,0)+rows[11].rep)*100)/100,'unpaid deferred months still to pay');
+ c.materializeLoans('2026-07-10');const made=c.state.transactions.filter(t=>t.loanId==='X');assert.equal(made.length,5,'no expense for the two deferred months');assert.ok(made.every(t=>t.amount>0));
+ assert.doesNotThrow(()=>c.validatePayload(plain({...c.dataPayload(),loans:[{...loan,updatedAt:1}]}),true));
+});

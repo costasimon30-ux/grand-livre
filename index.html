@@ -397,6 +397,8 @@
   .loan-table tr.paid td{color:var(--ink-faint);}
   .loan-rec{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
   .loan-rec select{min-height:40px;}
+  .loan-deferred{margin:10px 0 0;font-size:12px;font-weight:700;color:var(--caramel);}
+  .loan-rep{color:var(--caramel);font-size:11px;}
   .loan-preview{display:flex;flex-direction:column;gap:4px;margin:12px 0;padding:12px;border-radius:var(--radius-sm);background:var(--bg-sunken);}
   #loan-form textarea{width:100%;font:12px/1.5 var(--mono);}
   .loans-banner{border-left-color:var(--clay);}
@@ -997,7 +999,7 @@ function validatePayload(input, checkReferences){
   });
   data.loans.forEach(function(l){
     if(!text(l.name)||!l.name.trim()||!money(l.principal,true)||!Array.isArray(l.schedule)||!l.schedule.length||l.schedule.length>600) fail('crédit incorrect.');
-    l.schedule.forEach(function(r){ if(!Array.isArray(r)||!validDate(r[0])||[1,2,3,4].some(function(i){ return !money(r[i],false); })) fail('échéancier de crédit incorrect.'); });
+    l.schedule.forEach(function(r){ if(!Array.isArray(r)||r.length>7||!validDate(r[0])||[1,2,3,4].some(function(i){ return !money(r[i],false); })||(r.length>5&&!money(r[5],false))||(r.length>6&&!money(r[6],false))) fail('échéancier de crédit incorrect.'); });
     if((l.rate!==undefined&&!money(l.rate,false))||(l.months!==undefined&&!Number.isInteger(l.months))||(l.fundsDate!==undefined&&l.fundsDate!==''&&!validDate(l.fundsDate))||(l.accountId!==undefined&&!id(l.accountId))||(l.recordFrom!==undefined&&!validDate(l.recordFrom))||(l.recordDay!==undefined&&l.recordDay!==1)) fail('crédit incorrect.');
   });
   data.debts.forEach(function(d){
@@ -2087,28 +2089,62 @@ function parseLoanText(text){
   text = String(text||'');
   var out = {principal:NaN, months:0, rate:NaN, insurance:0, fundsDate:'', rows:[]};
   var m;
-  if((m = text.match(/montant\s+emprunt[ée]e?\s*:?\s*([\d\s\u00a0\u202f.,]+)\s*€?/i))) out.principal = parseFrenchMoney(m[1]);
+  if((m = text.match(/montant\s+emprunt[ée]e?\s*:?\s*([\d\s\u00a0\u202f.,]+)\s*€?/i))){ out.principal = parseFrenchMoney(m[1]); out.principalFromHeader = isFinite(out.principal); }
   if((m = text.match(/dur[ée]e[^:\n\d]*:?\s*(\d{1,3})\s*mois/i))) out.months = Number(m[1]);
   if((m = text.match(/(?:TAEG|taux)[^:\n\d]*:?\s*([\d.,]+)\s*%/i))) out.rate = parseFrenchMoney(m[1]);
   if((m = text.match(/assurance[^:\n\d-]*:?\s*([\d.,]+)\s*€/i))) out.insurance = parseFrenchMoney(m[1]);
   if((m = text.match(/(?:mise\s+à\s+disposition|d[ée]blocage)[^:\n\d]*:?\s*(\d{2}\/\d{2}\/\d{4})/i))) out.fundsDate = frenchDateToIso(m[1]);
-  var tokens = text.match(/\d{2}\/\d{2}\/\d{4}|-?\d{1,3}(?:[\s\u00a0\u202f.]?\d{3})*,\d{2}|-?\d+\.\d{2}(?!\d)/g) || [];
-  var cur = null;
+  /* Les jetons utiles : dates, montants, et le mot TOTAL (lignes de totaux
+     annuels à ignorer, leurs montants n'appartiennent à aucun mois). */
+  var tokens = text.match(/TOTAL|\d{2}\/\d{2}\/\d{4}|-?\d{1,3}(?:[\s  .]?\d{3})*,\d{2}|-?\d+\.\d{2}(?!\d)/gi) || [];
+  var cur = null, prevRem = NaN;
+  function near(a, b){ return Math.abs(a-b) < 0.025; }
+  /* Plusieurs dispositions de colonnes existent. Pour chaque ligne, on garde
+     celle dont les chiffres se tiennent : mensualité = capital + intérêts
+     (+ assurance), et capital restant dû = précédent − capital amorti.
+     Une ligne de mois reporté (« REP ») n'a pas de mensualité. */
+  var LAYOUTS = [
+    {pay:0, cap:1, int:2, ins:3, rem:4, rep:5},   /* avec assurance (+ reportées) */
+    {pay:0, cap:1, int:2, rem:3},                 /* sans assurance */
+    {pay:null, cap:0, int:1, ins:2, rem:3, rep:4},/* mois reporté, avec assurance */
+    {pay:null, cap:0, int:1, rem:2}               /* mois reporté, sans assurance */
+  ];
+  function pick(n){
+    var best = null, bestScore = -1;
+    LAYOUTS.forEach(function(L, li){
+      var need = Math.max(L.cap, L.int, L.rem, L.ins===undefined?0:L.ins, L.pay===null?0:L.pay);
+      if(n.length <= need) return;
+      var cap = n[L.cap], intr = n[L.int], rem = n[L.rem], ins = L.ins===undefined ? 0 : n[L.ins];
+      var pay = L.pay===null ? 0 : n[L.pay];
+      var score = 0;
+      if(L.pay!==null && near(pay, cap+intr+ins)) score += 3;
+      if(isFinite(prevRem) && near(prevRem-cap, rem)) score += 3;
+      if(L.pay===null && !(isFinite(prevRem) && near(prevRem-cap, rem))) score -= 2;
+      /* à égalité, la disposition qui utilise le plus de colonnes */
+      score += (L.ins!==undefined ? 0.2 : 0) + (L.pay!==null ? 0.1 : 0) - li*0.001;
+      if(L.rep===undefined && n.length > need+1) score -= 0.5;
+      if(score > bestScore){ bestScore = score; best = {pay:pay, cap:cap, int:intr, ins:ins, rem:rem, rep:L.rep!==undefined && n.length>L.rep ? n[L.rep] : 0}; }
+    });
+    return bestScore >= 3 || (!isFinite(prevRem) && best && n.length>=4) ? best : null;
+  }
   function flush(){
     if(!cur) return;
-    var n = cur.nums;
-    if(n.length>=4){
-      /* mensualité, capital, intérêts, [assurance], restant dû */
-      out.rows.push([cur.date, n[0], n[1], n[2], n[n.length-1]]);
+    var b = pick(cur.nums);
+    if(b){
+      var row = [cur.date, b.pay, b.cap, b.int, b.rem];
+      if(b.ins || b.rep){ row.push(b.ins||0); if(b.rep) row.push(b.rep); }
+      out.rows.push(row);
+      prevRem = b.rem;
     }
     cur = null;
   }
   tokens.forEach(function(t){
+    if(/^total$/i.test(t)){ flush(); return; }
     if(/\//.test(t)){ flush(); var iso = frenchDateToIso(t); if(iso) cur = {date:iso, nums:[]}; }
     else if(cur){ var v = parseFrenchMoney(t); if(isFinite(v)) cur.nums.push(v); }
   });
   flush();
-  out.rows = out.rows.filter(function(r){ return r[0]!==out.fundsDate || r[1]>0; });
+  out.rows = out.rows.filter(function(r){ return r[0]!==out.fundsDate || r[1]>0 || r[2]>0; });
   if(!isFinite(out.principal) && out.rows.length) out.principal = Math.round((out.rows[0][4]+out.rows[0][2])*100)/100;
   if(!out.months) out.months = out.rows.length;
   return out;
@@ -2134,14 +2170,21 @@ function computeLoanSchedule(principal, ratePct, months, firstDue){
 function loanStatus(loan, today){
   today = today || todayStr();
   var rows = loan.schedule||[], paid = rows.filter(function(r){ return r[0]<=today; }), rest = rows.filter(function(r){ return r[0]>today; });
-  function sum(list, i){ return Math.round(list.reduce(function(s,r){ return s+Math.round(r[i]*100); },0))/100; }
+  function sum(list, i){ return Math.round(list.reduce(function(s,r){ return s+Math.round((r[i]||0)*100); },0))/100; }
   var last = paid.length ? paid[paid.length-1] : null;
+  var dues = rest.filter(function(r){ return r[1]>0; });
+  /* mensualités reportées : le cumul de la dernière ligne passée ; si
+     l'échéancier finit sans les rattraper, elles restent à payer en plus */
+  var deferred = last && last[6] ? last[6] : 0, tail = rows.length ? (rows[rows.length-1][6]||0) : 0;
+  var rest1 = sum(rest,1);
   return {
+    deferred:deferred, deferredCount:paid.filter(function(r){ return !(r[1]>0); }).length,
+    insuranceTotal:sum(rows,5), insuranceLeft:sum(rest,5),
     count:rows.length, paidCount:paid.length, restCount:rest.length,
-    paid:sum(paid,1), remainingToPay:sum(rest,1), capitalLeft:last ? last[4] : loan.principal,
+    paid:sum(paid,1), remainingToPay:Math.round((rest1+tail)*100)/100, capitalLeft:last ? last[4] : loan.principal,
     interestTotal:sum(rows,3), interestLeft:sum(rest,3), totalCost:sum(rows,1),
-    payment:rest.length ? rest[0][1] : (rows.length ? rows[rows.length-1][1] : 0),
-    next:rest.length ? rest[0][0] : null, end:rows.length ? rows[rows.length-1][0] : null,
+    payment:dues.length ? dues[0][1] : (rows.length ? rows[rows.length-1][1] : 0),
+    next:dues.length ? dues[0][0] : (rest.length ? rest[0][0] : null), end:rows.length ? rows[rows.length-1][0] : null,
     progress:rows.length ? paid.length/rows.length : 1, done:!rest.length
   };
 }
@@ -2156,7 +2199,7 @@ function materializeLoans(today){
     if(!loan.accountId || !loan.recordFrom || !state.accounts.some(function(a){ return a.id===loan.accountId; })) return;
     (loan.schedule||[]).forEach(function(r){
       var on = loanRecordDate(loan, r[0]);
-      if(on>today || r[0]<loan.recordFrom) return;
+      if(!(r[1]>0) || on>today || r[0]<loan.recordFrom) return;
       var txid = loanTxId(loan, r[0]);
       if(tombs('transactions')[txid] || state.transactions.some(function(t){ return t.id===txid; })) return;
       state.transactions.push(stamp({id:txid, accountId:loan.accountId, type:'expense', amount:r[1], category:'Crédit',
@@ -2174,7 +2217,7 @@ function loanPaymentsBetween(ids, fromExcl, toExcl){
     if(!loan.accountId || !loan.recordFrom || ids.indexOf(loan.accountId)===-1) return;
     (loan.schedule||[]).forEach(function(r){
       var on = loanRecordDate(loan, r[0]);
-      if(on>fromExcl && on<toExcl && r[0]>=loan.recordFrom && !state.transactions.some(function(t){ return t.id===loanTxId(loan, r[0]); })){ total += cents(r[1]); count++; }
+      if(r[1]>0 && on>fromExcl && on<toExcl && r[0]>=loan.recordFrom && !state.transactions.some(function(t){ return t.id===loanTxId(loan, r[0]); })){ total += cents(r[1]); count++; }
     });
   });
   return {total:total, count:count};
@@ -2264,7 +2307,10 @@ function loanCardHTML(loan){
       '<div><span class="hero-label">Déjà payé</span><span class="mono">'+fmtMoney(s2.paid)+'</span></div>'+
       '<div><span class="hero-label">Intérêts restants</span><span class="mono">'+fmtMoney(s2.interestLeft)+'</span></div>'+
       '<div><span class="hero-label">Coût des intérêts</span><span class="mono">'+fmtMoney(s2.interestTotal)+'</span></div>'+
+      (s2.insuranceTotal ? '<div><span class="hero-label">Assurance restante</span><span class="mono">'+fmtMoney(s2.insuranceLeft)+'</span></div>'+
+        '<div><span class="hero-label">Assurance totale</span><span class="mono">'+fmtMoney(s2.insuranceTotal)+'</span></div>' : '')+
     '</div>'+
+    (s2.deferred ? '<p class="loan-deferred">'+s2.deferredCount+' mensualité'+(s2.deferredCount>1?'s':'')+' reportée'+(s2.deferredCount>1?'s':'')+' : '+fmtMoney(s2.deferred)+' à régler plus tard'+(((loan.schedule||[]).slice(-1)[0]||[])[6] ? ' (compté dans le reste à payer)' : '')+'.</p>' : '')+
     '<p class="faint small" style="margin:10px 0 0;">'+(s2.next ? 'Prochaine échéance le '+fmtDate(s2.next)+(acc && loan.recordDay===1 ? ', comptée sur '+escapeHtml(acc.name)+' le '+fmtDate(loanRecordDate(loan, s2.next)) : '')+' · dernière le '+fmtDate(s2.end)+'. ' : '')+'</p>'+
     (s2.done ? '' : '<div class="loan-rec">'+
       '<select data-loan-account="'+loan.id+'" aria-label="Compte des mensualités">'+
@@ -2274,9 +2320,9 @@ function loanCardHTML(loan){
       (acc ? '<label class="check-row"><input type="checkbox" data-loan-first="'+loan.id+'"'+(loan.recordDay===1?' checked':'')+'> Le 1er du mois (au lieu du '+Number((s2.next||s2.end).slice(8,10))+')</label>' : '')+
     '</div>')+
     '<button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-act="loan-toggle" data-id="'+loan.id+'">'+(open?'Masquer':'Voir')+' l’échéancier</button>'+
-    (open ? '<div class="table-wrap loan-table"><table><thead><tr><th>Date</th><th>Mensualité</th><th>Capital</th><th>Intérêts</th><th>Restant dû</th></tr></thead><tbody>'+
+    (open ? '<div class="table-wrap loan-table"><table><thead><tr><th>Date</th><th>Mensualité</th><th>Capital</th><th>Intérêts</th>'+(s2.insuranceTotal?'<th>Assurance</th>':'')+'<th>Restant dû</th></tr></thead><tbody>'+
       (loan.schedule||[]).map(function(r){
-        return '<tr class="'+(r[0]<=today?'paid':'')+'"><td class="mono small">'+fmtDate(r[0])+'</td><td class="mono">'+fmtMoney(r[1])+'</td><td class="mono">'+fmtMoney(r[2])+'</td><td class="mono">'+fmtMoney(r[3])+'</td><td class="mono">'+fmtMoney(r[4])+'</td></tr>';
+        return '<tr class="'+(r[0]<=today?'paid':'')+'"><td class="mono small">'+fmtDate(r[0])+'</td><td class="mono">'+(r[1]>0 ? fmtMoney(r[1]) : '<span class="loan-rep">reportée</span>')+'</td><td class="mono">'+fmtMoney(r[2])+'</td><td class="mono">'+fmtMoney(r[3])+'</td>'+(s2.insuranceTotal?'<td class="mono">'+fmtMoney(r[5]||0)+'</td>':'')+'<td class="mono">'+fmtMoney(r[4])+'</td></tr>';
       }).join('')+'</tbody></table></div>' : '')+
   '</div>';
 }
@@ -2321,6 +2367,7 @@ function loanFormHTML(){
     (d.error ? '<p class="small" style="color:var(--clay);margin:8px 0 0;">'+escapeHtml(d.error)+'</p>' : '')+
     (st ? '<div class="loan-preview"><strong>'+schedule.length+' mensualités '+(d.source==='bank' ? 'lues dans l’échéancier' : (d.source==='existing' ? '(échéancier actuel)' : 'calculées'))+'</strong>'+
       '<span class="faint small">Du '+fmtDate(schedule[0][0])+' au '+fmtDate(st.end)+' · mensualité '+fmtMoney(schedule[0][1])+' · intérêts '+fmtMoney(st.interestTotal)+' · '+st.paidCount+' déjà passée'+(st.paidCount>1?'s':'')+' · capital restant dû aujourd’hui : '+fmtMoney(st.capitalLeft)+'</span>'+
+      (d.info ? '<span class="faint small">'+escapeHtml(d.info)+'</span>' : '')+
       (d.warning ? '<span class="small" style="color:var(--caramel);">'+escapeHtml(d.warning)+'</span>' : '')+'</div>'+
       '<div class="field"><label for="ln-account">Mensualités dans tes comptes</label><select id="ln-account" name="accountId">'+
         '<option value="">Ne pas les enregistrer</option>'+
@@ -2339,15 +2386,19 @@ function readLoanDraft(){
   if(!d || !f) return;
   var fd = new FormData(f);
   d.name = String(fd.get('name')||''); d.text = String(fd.get('text')||'');
-  d.error = ''; d.warning = ''; d.schedule = null;
+  d.error = ''; d.warning = ''; d.info = ''; d.schedule = null;
   if(d.text.trim()){
     var p = parseLoanText(d.text);
     if(p.rows.length < 2){ d.error = 'Je n’ai pas reconnu de lignes d’échéancier (date, mensualité, capital, intérêts, restant dû). Vérifie le copier-coller, ou remplis les champs à la main.'; return; }
     d.schedule = p.rows; d.source = 'bank';
-    d.principal = isFinite(p.principal) ? p.principal : d.principal; d.rate = p.rate; d.months = p.rows.length; d.first = p.rows[0][0]; d.fundsDate = p.fundsDate;
+    var typed = parseFloat(fd.get('principal'));
+    d.principal = p.principalFromHeader ? p.principal : (typed>0 ? typed : p.principal); d.rate = p.rate; d.months = p.rows.length; d.first = p.rows[0][0]; d.fundsDate = p.fundsDate;
     if(p.months && p.months!==p.rows.length) d.warning = 'L’en-tête annonce '+p.months+' mois mais j’ai lu '+p.rows.length+' lignes : vérifie qu’il ne manque pas une page.';
     var last = p.rows[p.rows.length-1];
-    if(!d.warning && last[4] > 0.05) d.warning = 'La dernière ligne lue ne termine pas à 0 € : il manque peut-être la fin du tableau.';
+    if(!d.warning && last[4] > 0.05) d.warning = 'La dernière ligne lue ne termine pas à 0 € : il manque peut-être la fin du tableau (colle toutes les pages).';
+    var reps = p.rows.filter(function(r){ return !(r[1]>0); }).length, ins = p.rows.some(function(r){ return r[5]>0; });
+    if(reps || ins) d.info = (ins ? 'Assurance comprise dans la mensualité. ' : '')+(reps ? reps+' mois reporté'+(reps>1?'s':'')+' (sans mensualité). ' : '');
+    if(!p.principalFromHeader) d.info = (d.info||'')+'Montant emprunté absent de l’en-tête : '+(typed>0 ? 'celui que tu as saisi est gardé.' : 'déduit de la première ligne lue, corrige-le si besoin.');
     return;
   }
   d.principal = parseFloat(fd.get('principal')); d.rate = parseFloat(fd.get('rate')); d.months = parseInt(fd.get('months'),10); d.first = String(fd.get('first')||'');
