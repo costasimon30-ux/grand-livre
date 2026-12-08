@@ -562,6 +562,7 @@
   .nav-btn{border-radius:10px;}
   .modal-card{border-radius:18px;box-shadow:var(--shadow-2);}
   .toast{border-radius:12px;box-shadow:var(--shadow-2);}
+  .update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));z-index:49;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 18px;width:max-content;max-width:calc(100vw - 32px);background:var(--bg-raised);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-2);font-size:14px;}
   .bar-track{height:5px;border-radius:5px;}
   .bar-fill{border-radius:5px;}
   .swatch{border-radius:8px;}
@@ -616,12 +617,12 @@
   :root[data-festive] .sidebar::before,:root[data-festive] .sidebar::after{content:'';position:absolute;left:0;right:0;bottom:-8px;height:16px;pointer-events:none;}
   :root[data-festive] .sidebar::before{
     background:linear-gradient(transparent 7px,rgba(70,90,70,.9) 7px 8px,transparent 8px),
-      radial-gradient(circle,#ff4f4f 0 3.5px,transparent 4.5px) 0 0/54px 16px repeat-x,
-      radial-gradient(circle,#4fd27a 0 3.5px,transparent 4.5px) 36px 0/54px 16px repeat-x;
-    filter:drop-shadow(0 0 4px rgba(255,120,120,.7));animation:twinkle 1.8s ease-in-out infinite alternate;}
+      radial-gradient(circle,#ff4f4f 0 3.5px,rgba(255,120,120,.35) 4.5px,transparent 7.5px) 0 0/54px 16px repeat-x,
+      radial-gradient(circle,#4fd27a 0 3.5px,rgba(100,220,140,.3) 4.5px,transparent 7.5px) 36px 0/54px 16px repeat-x;
+    animation:twinkle 1.8s ease-in-out infinite alternate;}
   :root[data-festive] .sidebar::after{
-    background:radial-gradient(circle,#ffd45a 0 3.5px,transparent 4.5px) 18px 0/54px 16px repeat-x;
-    filter:drop-shadow(0 0 5px rgba(255,210,90,.9));animation:twinkle 1.8s ease-in-out .9s infinite alternate;}
+    background:radial-gradient(circle,#ffd45a 0 3.5px,rgba(255,210,90,.4) 4.5px,transparent 7.5px) 18px 0/54px 16px repeat-x;
+    animation:twinkle 1.8s ease-in-out .9s infinite alternate;}
   @keyframes twinkle{from{opacity:.45;}to{opacity:1;}}
   :root[data-festive] .brand-name::after{content:' 🎄';}
   :root[data-festive] .hero{background:radial-gradient(110% 130% at 0% 0%,rgba(214,60,60,.24),transparent 55%),radial-gradient(90% 120% at 100% 100%,rgba(230,180,80,.16),transparent 60%),linear-gradient(160deg,var(--bg-sunken),var(--bg-raised));}
@@ -873,13 +874,12 @@ function tombs(kind){
 function markDeleted(kind, id){ tombs(kind)[id] = now(); }
 
 /* ---------- utils ---------- */
-function fmtMoney(n){
-  return new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:2}).format(n||0);
-}
-function fmtDate(iso){
-  var d = new Date(iso+'T00:00:00');
-  return new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',year:'numeric'}).format(d);
-}
+/* Les formateurs Intl coûtent cher à créer : un seul de chaque, réutilisé. */
+var fmtCache = Object.create(null);
+function dtf(opts){ var k = JSON.stringify(opts); return fmtCache[k] || (fmtCache[k] = new Intl.DateTimeFormat('fr-FR', opts)); }
+var moneyFmt = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:2});
+function fmtMoney(n){ return moneyFmt.format(n||0); }
+function fmtDate(iso){ return dtf({day:'2-digit',month:'short',year:'numeric'}).format(new Date(iso+'T00:00:00')); }
 function todayStr(){
   var d = new Date(); var tz = d.getTimezoneOffset();
   return new Date(d.getTime()-tz*60000).toISOString().slice(0,10);
@@ -1268,7 +1268,7 @@ function dailyLimitInfo(account, iso){
     byBalance:byBalance, balance:balance, next:off ? nextUsableDay(account, iso) : null, today:iso};
 }
 function fmtDayLabel(iso, from){
-  var label = new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00'));
+  var label = dtf({weekday:'long',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00'));
   return iso===addDays(from,1) ? 'demain, '+label : label;
 }
 function limitAccounts(){ return state.accounts.filter(function(a){ return a.dailyLimit>0; }); }
@@ -1666,11 +1666,21 @@ function upcomingOccurrences(limit){
   list.sort(function(a,b){ return a.date<b.date?-1:1; });
   return list.slice(0, limit||5);
 }
-function recurringCovered(rule, date){
-  var period = date.slice(0,7), prefix = 'rec_'+rule.id+'_'+period;
-  return state.transactions.some(function(t){
-    return t.id===prefix || t.id.indexOf(prefix+'-')===0 || (t.recurringId===rule.id && (t.recurringMonth || t.date.slice(0,7))===period);
-  }) || Object.keys(tombs('transactions')).some(function(id){return id===prefix || id.indexOf(prefix+'-')===0;});
+/* Index des échéances déjà présentes (ou supprimées) : « règle|AAAA-MM ».
+   Construit une fois par calcul au lieu de relire toutes les transactions
+   pour chaque mois de chaque règle. */
+function recurringCoverIndex(){
+  var set = Object.create(null), re = /^rec_(.+)_(\d{4}-\d{2})(?:-.*)?$/;
+  function addId(id){ var m = re.exec(id); if(m) set[m[1]+'|'+m[2]] = 1; }
+  state.transactions.forEach(function(t){
+    addId(t.id);
+    if(t.recurringId) set[t.recurringId+'|'+(t.recurringMonth || t.date.slice(0,7))] = 1;
+  });
+  Object.keys(tombs('transactions')).forEach(addId);
+  return set;
+}
+function recurringCovered(rule, date, index){
+  return !!(index || recurringCoverIndex())[rule.id+'|'+date.slice(0,7)];
 }
 /* Au démarrage, quand la synchro est configurée, on attend d'avoir reçu les
    règles à jour avant de générer des échéances : un appareil resté plusieurs
@@ -1723,11 +1733,12 @@ function materializeRecurring(){
   var today = todayStr();
   var created = repairRecurringOccurrences();
   if(materializeLoans(today)) created = true;
+  var cover = recurringCoverIndex();
   (state.recurring||[]).forEach(function(rule){
     if(!rule.active || !state.accounts.some(function(a){return a.id===rule.accountId;})) return;
     ruleOccurrencesUpTo(rule, today).forEach(function(occDate){
       var occId = 'rec_'+rule.id+'_'+occDate.slice(0,7);
-      if(!recurringCovered(rule, occDate)){
+      if(!recurringCovered(rule, occDate, cover)){
         state.transactions.push(stamp({
           id: occId, accountId: rule.accountId, type: rule.type, amount: rule.amount,
           category: rule.category, date: occDate, note: rule.note||'', recurringId: rule.id, recurringMonth:occDate.slice(0,7),
@@ -1779,11 +1790,11 @@ function toggleRecurringActive(id){
 function monthForecast(){
   var today = todayStr(), y = Number(today.slice(0,4)), m = Number(today.slice(5,7));
   var end = today.slice(0,7)+'-'+pad2(daysInMonth(y,m));
-  var future = state.transactions.filter(function(t){return t.date>today && t.date<=end;}).slice();
+  var future = state.transactions.filter(function(t){return t.date>today && t.date<=end;}).slice(), cover = recurringCoverIndex();
   state.recurring.forEach(function(rule){
     if(!rule.active || !state.accounts.some(function(a){return a.id===rule.accountId;})) return;
     var date = nextRuleOccurrence(rule,today);
-    if(date && date<=end && !recurringCovered(rule,date)) future.push({accountId:rule.accountId,type:rule.type,amount:rule.amount,date:date});
+    if(date && date<=end && !recurringCovered(rule,date,cover)) future.push({accountId:rule.accountId,type:rule.type,amount:rule.amount,date:date});
   });
   var income=0, expense=0;
   future.forEach(function(t){if(t.type==='income') income+=cents(t.amount); else if(t.type==='expense') expense+=cents(t.amount);});
@@ -1850,10 +1861,11 @@ function dailyAllowance(today){
   });
   var lp = loanPaymentsBetween(ids, today, payday || addDays(end, 1));
   planned -= lp.total; plannedCount += lp.count;
+  var cover = recurringCoverIndex();
   rules.forEach(function(r){
     if(!onScope(r.accountId)) return;
     ruleOccurrencesUpTo(r, end).forEach(function(d){
-      if(d<=today || (payday && d>=payday) || recurringCovered(r, d)) return;
+      if(d<=today || (payday && d>=payday) || recurringCovered(r, d, cover)) return;
       planned += r.type==='income' ? cents(r.amount) : -cents(r.amount); plannedCount++;
     });
   });
@@ -1951,7 +1963,7 @@ function paydayBannerHTML(){
     '<button class="btn btn-ghost btn-sm" data-act="salary-later" data-date="'+r.date+'">Pas encore</button></div></div>';
 }
 function fmtDayShort(iso){
-  return firstOfMonth(new Intl.DateTimeFormat('fr-FR',{weekday:'short',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00')));
+  return firstOfMonth(dtf({weekday:'short',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00')));
 }
 
 /* ---------- bilan du mois ----------
@@ -2017,11 +2029,11 @@ function speakMoney(n){
 function siriSummary(today){
   today = today || todayStr();
   var parts = [], data = {date:today};
-  var day = new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'}).format(new Date(today+'T00:00:00'));
+  var day = dtf({weekday:'long',day:'numeric',month:'long'}).format(new Date(today+'T00:00:00'));
   parts.push('Point du '+firstOfMonth(day)+'.');
   var x = dailyAllowance(today);
   if(x){
-    var until = x.payday ? 'jusqu’à la paie du '+firstOfMonth(new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'long'}).format(new Date(x.payday+'T00:00:00')))
+    var until = x.payday ? 'jusqu’à la paie du '+firstOfMonth(dtf({day:'numeric',month:'long'}).format(new Date(x.payday+'T00:00:00')))
                          : 'jusqu’à la fin du mois';
     parts.push(x.available>0 ? 'Il te reste '+speakMoney(x.perDay)+' par jour '+until+'.' : 'Ton solde prévu est déjà à '+speakMoney(x.available)+' '+until+'.');
     if(x.pace!==null && x.available>0 && x.level!=='green') parts.push('Attention, tu dépenses en moyenne '+speakMoney(x.pace)+' par jour.');
@@ -2238,15 +2250,19 @@ function loanFeeTxId(loan, date){ return 'loan_'+loan.id+'_fee_'+date; }
 /* Le jour où la mensualité compte sur le compte : celui de l'échéance, ou le
    1er du mois si tu préfères voir tout de suite ce qu'il te reste. */
 function loanRecordDate(loan, due){ return loan.recordDay===1 ? due.slice(0,8)+'01' : due; }
+/* les identifiants des transactions, pour savoir vite si une mensualité existe déjà */
+function txIdSet(){ var set = Object.create(null); state.transactions.forEach(function(t){ set[t.id] = 1; }); return set; }
 function materializeLoans(today){
-  var created = false;
+  var created = false, have = null;
   (state.loans||[]).forEach(function(loan){
     if(!loan.accountId || !loan.recordFrom || !state.accounts.some(function(a){ return a.id===loan.accountId; })) return;
     (loan.schedule||[]).forEach(function(r){
       var on = loanRecordDate(loan, r[0]);
       if(!(r[1]>0) || on>today || r[0]<loan.recordFrom) return;
       var txid = loanTxId(loan, r[0]);
-      if(tombs('transactions')[txid] || state.transactions.some(function(t){ return t.id===txid; })) return;
+      have = have || txIdSet();
+      if(tombs('transactions')[txid] || have[txid]) return;
+      have[txid] = 1;
       state.transactions.push(stamp({id:txid, accountId:loan.accountId, type:'expense', amount:r[1], category:'Crédit',
         date:on, note:'Mensualité '+loan.name, loanId:loan.id, createdAt:new Date().toISOString()}));
       created = true;
@@ -2254,7 +2270,9 @@ function materializeLoans(today){
     (loan.deferrals||[]).forEach(function(d){
       var on = loanRecordDate(loan, d.date), fid = loanFeeTxId(loan, d.date);
       if(!(d.fee>0) || on>today || d.date<loan.recordFrom) return;
-      if(tombs('transactions')[fid] || state.transactions.some(function(t){ return t.id===fid; })) return;
+      have = have || txIdSet();
+      if(tombs('transactions')[fid] || have[fid]) return;
+      have[fid] = 1;
       state.transactions.push(stamp({id:fid, accountId:loan.accountId, type:'expense', amount:d.fee, category:'Crédit',
         date:on, note:'Frais de report '+loan.name, loanId:loan.id, createdAt:new Date().toISOString()}));
       created = true;
@@ -2265,12 +2283,12 @@ function materializeLoans(today){
 }
 /* Mensualités à venir sur un compte, entre deux dates (pour le reste à vivre). */
 function loanPaymentsBetween(ids, fromExcl, toExcl){
-  var total = 0, count = 0;
+  var total = 0, count = 0, have = null;
   (state.loans||[]).forEach(function(loan){
     if(!loan.accountId || !loan.recordFrom || ids.indexOf(loan.accountId)===-1) return;
     (loan.schedule||[]).forEach(function(r){
       var on = loanRecordDate(loan, r[0]);
-      if(r[1]>0 && on>fromExcl && on<toExcl && r[0]>=loan.recordFrom && !state.transactions.some(function(t){ return t.id===loanTxId(loan, r[0]); })){ total += cents(r[1]); count++; }
+      if(r[1]>0 && on>fromExcl && on<toExcl && r[0]>=loan.recordFrom && !(have = have || txIdSet())[loanTxId(loan, r[0])]){ total += cents(r[1]); count++; }
     });
   });
   return {total:total, count:count};
@@ -2743,7 +2761,7 @@ function trendChartSVG(){
       var lastDay = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
       cutoff = key+'-'+String(lastDay).padStart(2,'0');
     }
-    var label = new Intl.DateTimeFormat('fr-FR',{month:'short'}).format(d).replace('.','');
+    var label = dtf({month:'short'}).format(d).replace('.','');
     months.push({label:label, value:computeBalanceAt(cutoff)});
   }
   var values = months.map(function(m){return m.value;});
@@ -2848,8 +2866,8 @@ var entranceTimer = null;
 function markPageEntrance(){
   var c = document.getElementById('content');
   if(!c || !c.classList) return;
-  c.classList.remove('enter');
-  void c.offsetWidth;
+  /* la page est redessinée juste après : ses nouveaux éléments jouent
+     l'animation d'eux-mêmes, inutile de forcer un calcul de mise en page */
   c.classList.add('enter');
   clearTimeout(entranceTimer);
   entranceTimer = setTimeout(function(){ c.classList.remove('enter'); }, 1100);
@@ -3272,7 +3290,7 @@ function shiftMonth(mk, n){
   return y+'-'+pad2(m);
 }
 function monthLabel(mk){
-  var t = new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(new Date(mk+'-01T00:00:00'));
+  var t = dtf({month:'long',year:'numeric'}).format(new Date(mk+'-01T00:00:00'));
   return t.charAt(0).toUpperCase()+t.slice(1);
 }
 function lastTxMonth(){
@@ -3434,7 +3452,7 @@ function renderTxMonthNav(){
 function dayHeader(iso, rows){
   var net = 0;
   rows.forEach(function(t){ if(t.date===iso) net += cents(signedAmount(t)); });
-  var label = new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'}).format(new Date(iso+'T00:00:00'));
+  var label = dtf({weekday:'long',day:'numeric',month:'long'}).format(new Date(iso+'T00:00:00'));
   label = firstOfMonth(label.charAt(0).toUpperCase()+label.slice(1));
   if(iso===todayStr()) label = 'Aujourd’hui · '+label;
   return {label:label, net:net/100};
@@ -4525,10 +4543,12 @@ function searchCatalog(index, query, limit){
   var hits = index.filter(function(item){
     return words.every(function(w){ return catalogWordMatches(item, w); });
   });
-  function rank(item){
-    if(numbers.length && numbers.indexOf(item.number)!==-1) return 0;
-    return normalizeSearch(item.name).indexOf(q)===0 ? 1 : 2;
-  }
+  /* le rang se calcule une fois par résultat, pas à chaque comparaison du tri */
+  var ranks = new Map();
+  hits.forEach(function(item){
+    ranks.set(item, numbers.length && numbers.indexOf(item.number)!==-1 ? 0 : (normalizeSearch(item.name).indexOf(q)===0 ? 1 : 2));
+  });
+  function rank(item){ return ranks.get(item); }
   hits.sort(function(a,b){
     return rank(a)-rank(b) ||
       (b.year||'').localeCompare(a.year||'') ||
@@ -4591,18 +4611,28 @@ function fetchRelay(query, seq){
     renderPopSuggest();
   });
 }
-function searchPopSuggestions(raw){
+function searchPopSuggestions(raw, typing){
   var q = String(raw||'').trim().replace(/^#/,'');
   var seq = ++suggest.seq;
-  clearTimeout(suggest.timer);
+  clearTimeout(suggest.timer); clearTimeout(suggest.catTimer);
   if(suggest.controller){ suggest.controller.abort(); suggest.controller = null; }
   suggest.query = q;
   suggest.shown = 12;
-  suggest.catalogResults = [];
+  /* pendant la frappe, les suggestions affichées restent en place jusqu'aux nouvelles */
+  var keep = typing && suggest.catalogIndex;
+  if(!keep) suggest.catalogResults = [];
   suggest.ebayResults = [];
   if(q.length<2 && !/^\d$/.test(q)){ suggest.catalog = suggest.ebay = 'idle'; renderPopSuggest(); return; }
 
-  if(suggest.catalogIndex){
+  if(keep){
+    /* on attend une courte pause dans la frappe avant de chercher dans le catalogue */
+    suggest.catTimer = setTimeout(function(){
+      if(seq!==suggest.seq) return;
+      suggest.catalog = 'done';
+      suggest.catalogResults = searchCatalog(suggest.catalogIndex, q, 200);
+      renderPopSuggest();
+    }, 120);
+  } else if(suggest.catalogIndex){
     suggest.catalog = 'done';
     suggest.catalogResults = searchCatalog(suggest.catalogIndex, q, 200);
   } else {
@@ -4829,8 +4859,8 @@ function shortTime(iso){
     var d = new Date(iso);
     var sameDay = d.toDateString() === new Date().toDateString();
     return sameDay
-      ? new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'}).format(d)
-      : new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short'}).format(d);
+      ? dtf({hour:'2-digit',minute:'2-digit'}).format(d)
+      : dtf({day:'2-digit',month:'short'}).format(d);
   }catch(e){ return ''; }
 }
 function renderSettingsPage(){
@@ -4967,7 +4997,7 @@ function renderSyncPanel(){
 }
 function fullTime(iso){
   try{
-    return new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(iso));
+    return dtf({day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(iso));
   }catch(e){ return ''; }
 }
 
@@ -5198,7 +5228,8 @@ function applyFestive(){
     snow.id = 'snow';
     snow.setAttribute('aria-hidden', 'true');
     var flakes = '';
-    for(var i=0;i<36;i++){
+    /* 18 flocons : assez pour l'ambiance, moitié moins de travail pour le téléphone */
+    for(var i=0;i<18;i++){
       var dur = 9+Math.random()*11;
       flakes += '<span style="left:'+(Math.random()*100).toFixed(1)+'%;font-size:'+(7+Math.random()*11).toFixed(0)+'px;'+
         'animation-duration:'+dur.toFixed(1)+'s;animation-delay:-'+(Math.random()*dur).toFixed(1)+'s;'+
@@ -6006,6 +6037,7 @@ function handleAction(btn, act){
   }
   else if(act==='loan-cancel'){ state.loanDraft = null; renderLoansPage(); }
   else if(act==='loan-read'){ readLoanDraft(); renderLoansPage(); var pv = document.querySelector('.loan-preview, #loan-form .small'); if(pv && pv.scrollIntoView) pv.scrollIntoView({block:'center'}); }
+  else if(act==='app-reload'){ location.reload(); }
   else if(act==='loan-defer-open'){ state.loanDefer = btn.getAttribute('data-id'); renderLoansPage(); }
   else if(act==='loan-defer-cancel'){ state.loanDefer = null; renderLoansPage(); }
   else if(act==='loan-undefer'){
@@ -6358,7 +6390,7 @@ document.addEventListener('change', function(e){
 document.addEventListener('input', function(e){
   if(e.target.id==='reset-word') updateResetButton();
   if(e.target.id==='f-search'){ state.txFilters.search = e.target.value; renderTransactionsTable(); }
-  if(e.target.id==='pop-search'){ state.lastPopId = null; state.popFilters.search = e.target.value; renderPopList(); searchPopSuggestions(e.target.value); }
+  if(e.target.id==='pop-search'){ state.lastPopId = null; state.popFilters.search = e.target.value; renderPopList(); searchPopSuggestions(e.target.value, true); }
   if(e.target.id==='pf-number' || e.target.id==='pf-name' || e.target.id==='pf-photo-url'){ updatePopFormHints(); if(e.target.id==='pf-photo-url') renderPopPreview(); else formCatalogSearch(); }
 });
 
@@ -6470,7 +6502,19 @@ playSessionEntrance();
 if(syncConfigured()) syncNow();
 
 /* ---------- service worker ---------- */
+/* L'app s'ouvre avec la copie de l'appareil ; si une nouvelle version vient
+   d'être téléchargée en arrière-plan, on propose de recharger. */
+function showUpdateBanner(){
+  if(document.getElementById('update-banner')) return;
+  var b = document.createElement('div');
+  b.id = 'update-banner'; b.className = 'update-banner'; b.setAttribute('role', 'status');
+  b.innerHTML = '<span>Nouvelle version de Grand Livre</span><button class="btn btn-primary btn-sm" type="button" data-act="app-reload">Recharger</button>';
+  document.body.appendChild(b);
+}
 if('serviceWorker' in navigator){
+  navigator.serviceWorker.addEventListener('message', function(e){
+    if(e.data && e.data.type==='grand-livre-update') showUpdateBanner();
+  });
   window.addEventListener('load', function(){
     /* updateViaCache 'none' : le navigateur revérifie sw.js à chaque ouverture,
        sans passer par son propre cache HTTP. */
