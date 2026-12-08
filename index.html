@@ -3996,11 +3996,17 @@ function searchCatalog(index, query, limit){
 }
 function loadCatalog(){
   if(!suggest.catalogPromise){
+    /* le wiki complète le catalogue de base ; s'il manque, on fait sans */
+    var wikiPromise = fetch('pop-catalog-wiki.json').then(function(res){ return res.ok ? res.json() : null; }).catch(function(){ return null; });
     suggest.catalogPromise = fetch('pop-catalog.json').then(function(res){
       if(!res.ok) throw new Error('catalogue introuvable ('+res.status+')');
       return res.json();
     }).then(function(data){
-      var base = catalogIndex(data);
+      return wikiPromise.then(function(wiki){
+        var base = catalogIndex(data);
+        return wiki && Array.isArray(wiki.items) ? mergeCatalogIndex(base, catalogIndex(wiki, 'Wiki')) : base;
+      });
+    }).then(function(base){
       if(!state.funkodex) return base;
       return funkodexLoad().then(function(stored){
         return stored && stored.items ? mergeCatalogIndex(base, catalogIndex({imageBase:'', items:stored.items}, 'FunkoDex')) : base;
@@ -4333,7 +4339,7 @@ function renderSettingsPage(){
     '</div>'+
     '<div class="card card-pad settings-section">'+
       '<h3>Recherche de Pop en ligne</h3>'+
-      '<p class="lead">La recherche de l’onglet Collection Pop puise dans un catalogue intégré : plus de 21 000 Pop, cherchables par nom, licence, numéro ou code-barres, avec les sorties jusqu’à début 2025.</p>'+
+      '<p class="lead">La recherche de l’onglet Collection Pop puise dans un catalogue intégré : plus de 29 000 Pop, cherchables par nom, licence, numéro ou code-barres, avec les sorties jusqu’à 2026. Il réunit deux jeux de données ouverts (licence MIT) et le wiki Funko de Fandom (funko.fandom.com, contenu sous licence CC BY-SA), dont les photos restent hébergées par Fandom.</p>'+
       '<label class="check-row"><input type="checkbox" id="funkodex-on"'+(state.funkodex?' checked':'')+'> Compléter avec le catalogue FunkoDex (en ligne, plus récent)</label>'+
       '<p class="faint small" style="margin:0;">Plus de 26 000 Pop, mises à jour chaque mois, téléchargées sur cet appareil uniquement (≈ 2 Mo, vérifiées une fois par mois). Source : github.com/celticht32/funko-upc-community. Son auteur n’a pas encore indiqué de licence : une demande est en cours, en attendant ce n’est que pour ton usage personnel.</p>'+
       '<div id="funkodex-status">'+funkodexStatusHTML()+'</div>'+

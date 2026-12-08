@@ -48,3 +48,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+=== Funko Wiki (Fandom) — https://funko.fandom.com ===
+
+Le fichier pop-catalog-wiki.json est dérivé des listes de Pop du wiki Funko de
+Fandom (pages « Pop! Disney », « Pop! Games », « Pop! Marvel »…), construit par
+tools/build-wiki-catalog.py. Le contenu de ce wiki est publié par ses
+contributeurs sous licence Creative Commons Attribution-Partage dans les mêmes
+conditions (CC BY-SA 3.0) : https://www.fandom.com/licensing
+https://creativecommons.org/licenses/by-sa/3.0/
+
+En conséquence, pop-catalog-wiki.json est lui aussi distribué sous licence
+CC BY-SA 3.0, avec attribution aux contributeurs du Funko Wiki. Les images ne
+sont pas copiées : le fichier ne contient que leur nom, et l'app les affiche
+depuis les serveurs de Fandom.

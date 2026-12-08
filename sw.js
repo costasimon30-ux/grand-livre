@@ -93,7 +93,7 @@ self.addEventListener('fetch', function(event){
   var isNavigation = req.mode === 'navigate' || (sameOrigin && req.destination === 'document');
 
   if(isNavigation){ event.respondWith(networkFirst(req, './index.html')); return; }
-  if(sameOrigin && /\/pop-catalog\.json$/.test(url.pathname)){ event.respondWith(cacheFirst(req)); return; }
+  if(sameOrigin && /\/pop-catalog(-wiki)?\.json$/.test(url.pathname)){ event.respondWith(cacheFirst(req)); return; }
   if(sameOrigin){ event.respondWith(networkFirst(req)); return; }
   if(isFont){ event.respondWith(cacheFirst(req)); }
 });

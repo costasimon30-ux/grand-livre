@@ -567,3 +567,12 @@ test('monthly automatic backup: once a month, accepted if another device did it,
  c.sync.autoBackupMonth='';existing=true;assert.equal(await c.runAutoBackup(),true,'another device already did it');
  c.sync.autoBackupMonth='';c.sync.autoBackup=false;calls.length=0;assert.equal(await c.runAutoBackup(),false);assert.deepEqual(calls,[]);
 });
+test('the Funko Wiki catalogue (CC BY-SA) loads, has valid image links and completes the search',()=>{
+ const c=setup(),path=require('node:path');
+ const wiki=JSON.parse(fs.readFileSync(path.join(__dirname,'pop-catalog-wiki.json'),'utf8'));
+ assert.equal(wiki.license,'CC BY-SA 3.0');assert.match(wiki.source,/funko\.fandom\.com/);assert.ok(wiki.items.length>10000);
+ const w=c.catalogIndex(wiki,'Wiki');assert.ok(w.every(i=>!i.image||c.validPhotoUrl(i.image)),'every image link is a clean https URL');
+ const idx=c.mergeCatalogIndex(c.catalogIndex(JSON.parse(fs.readFileSync(path.join(__dirname,'pop-catalog.json'),'utf8'))),w);
+ const espeon=c.searchCatalog(idx,'884 soft color',5)[0];assert.equal(espeon.name,'Espeon (Soft Color)');assert.equal(espeon.source,'Wiki');assert.equal(espeon.year,'2026');assert.match(espeon.image,/^https:\/\/funko\.fandom\.com\/wiki\/Special:FilePath\//);
+ assert.equal(c.searchCatalog(idx,'1709 stitch balloon',5)[0].name,'Stitch with Balloon','a 2026 Disney release');
+});
