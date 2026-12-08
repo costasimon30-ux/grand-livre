@@ -381,6 +381,7 @@
   .loan-card.is-done{opacity:.7;}
   .loan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}
   .loan-head h3{font-size:14px;margin:0 0 4px;}
+  .loan-actions{display:flex;gap:6px;flex:none;}
   .loan-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:12px 0 8px;}
   .loan-big{font-size:30px;font-weight:800;color:var(--clay);}
   .loan-done{margin:12px 0 8px;font-weight:800;color:var(--forest);}
@@ -2206,6 +2207,24 @@ function updateLoanRecording(id, accountId, firstOfMonth){
   if(materializeLoans(todayStr())) ok = true;
   return ok;
 }
+/* Ouvre le formulaire sur un crédit existant. */
+function editLoanDraft(loan){
+  var first = loan.schedule && loan.schedule.length ? loan.schedule[0][0] : '';
+  var orig = {principal:loan.principal, rate:isFinite(loan.rate) ? loan.rate : NaN, months:(loan.schedule||[]).length, first:first, schedule:loan.schedule};
+  return {editId:loan.id, name:loan.name, principal:loan.principal, rate:orig.rate, months:orig.months, first:first, fundsDate:loan.fundsDate||'',
+    schedule:loan.schedule, source:'existing', orig:orig};
+}
+function updateLoan(id, data){
+  var loan = (state.loans||[]).find(function(l){ return l.id===id; });
+  if(!loan) return false;
+  loan.name = String(data.name||loan.name).replace(/\s+/g,' ').trim().slice(0,60) || loan.name;
+  if(data.principal>0) loan.principal = Math.round(data.principal*100)/100;
+  if(isFinite(data.rate)) loan.rate = data.rate; else delete loan.rate;
+  if(Array.isArray(data.schedule) && data.schedule.length){ loan.schedule = data.schedule; loan.months = data.schedule.length; }
+  if(data.fundsDate!==undefined) loan.fundsDate = data.fundsDate||'';
+  stamp(loan);
+  return persist();
+}
 function deleteLoan(id){
   var loan = (state.loans||[]).find(function(l){ return l.id===id; });
   if(!loan) return false;
@@ -2233,7 +2252,8 @@ function loanCardHTML(loan){
   return '<div class="card loan-card'+(s2.done?' is-done':'')+'">'+
     '<div class="loan-head"><div><h3>'+escapeHtml(loan.name)+'</h3>'+
       '<span class="faint small">'+fmtMoney(loan.principal)+' empruntés'+(isFinite(loan.rate) ? ' · TAEG '+String(loan.rate).replace('.',',')+' %' : '')+' · '+s2.count+' mois'+(loan.fundsDate ? ' · fonds le '+fmtDate(loan.fundsDate) : '')+'</span></div>'+
-      '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="loan-del" data-id="'+loan.id+'" aria-label="Supprimer le crédit">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button></div>'+
+      '<div class="loan-actions"><button class="icon-btn" data-act="loan-edit" data-id="'+loan.id+'" aria-label="Modifier le crédit">'+icon('edit')+'</button>'+
+      '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="loan-del" data-id="'+loan.id+'" aria-label="Supprimer le crédit">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button></div></div>'+
     (s2.done ? '<p class="loan-done">✓ Remboursé le '+fmtDate(s2.end)+'</p>' :
     '<div class="loan-main"><span class="loan-big mono">'+fmtMoney(s2.capitalLeft)+'</span><span class="faint">capital restant dû</span></div>')+
     '<div class="bar-track loan-track"><div class="bar-fill" style="width:'+Math.round(s2.progress*100)+'%"></div></div>'+
@@ -2281,11 +2301,14 @@ function loanFormHTML(){
   var schedule = d.schedule || [];
   var st = schedule.length ? loanStatus({schedule:schedule, principal:d.principal}) : null;
   var rec = schedule.length ? matchingRecurring(schedule[0][1]) : null;
+  var editing = d.editId ? (state.loans||[]).find(function(l){ return l.id===d.editId; }) : null;
+  var selAcc = editing ? (editing.accountId||'') : (!rec && main ? main.id : '');
+  var firstOn = editing ? (editing.accountId ? editing.recordDay===1 : true) : true;
   return '<form class="card form-card" id="loan-form">'+
-    '<h3>Nouveau crédit</h3>'+
+    '<h3>'+(editing ? 'Modifier le crédit' : 'Nouveau crédit')+'</h3>'+
     '<div class="field"><label for="ln-name">Nom</label><input id="ln-name" name="name" maxlength="60" value="'+escapeHtml(d.name||'')+'" placeholder="Ex. Prêt auto, crédit conso…"></div>'+
     '<div class="field"><label for="ln-text">Échéancier de la banque</label><textarea id="ln-text" name="text" rows="5" placeholder="Ouvre le PDF de l’échéancier, sélectionne tout le tableau (avec l’en-tête si possible), copie, puis colle ici.">'+escapeHtml(d.text||'')+'</textarea>'+
-      '<span class="faint small">Ou laisse vide et remplis le montant, le taux, la durée et la première échéance : l’app calcule l’échéancier.</span></div>'+
+      '<span class="faint small">'+(editing ? 'Laisse vide pour garder l’échéancier actuel. Colle un nouvel échéancier pour le remplacer, ou change le montant, le taux, la durée ou la première échéance pour le recalculer.' : 'Ou laisse vide et remplis le montant, le taux, la durée et la première échéance : l’app calcule l’échéancier.')+'</span></div>'+
     '<div class="field-grid">'+
       '<div class="field"><label for="ln-principal">Montant emprunté (€)</label><input id="ln-principal" name="principal" type="number" step="0.01" inputmode="decimal" value="'+(isFinite(d.principal)?d.principal:'')+'"></div>'+
       '<div class="field"><label for="ln-rate">Taux / TAEG (%)</label><input id="ln-rate" name="rate" type="number" step="0.01" inputmode="decimal" value="'+(isFinite(d.rate)?d.rate:'')+'"></div>'+
@@ -2296,16 +2319,17 @@ function loanFormHTML(){
     '</div>'+
     '<div class="form-actions"><button type="button" class="btn btn-ghost" data-act="loan-read">Lire / calculer l’échéancier</button></div>'+
     (d.error ? '<p class="small" style="color:var(--clay);margin:8px 0 0;">'+escapeHtml(d.error)+'</p>' : '')+
-    (st ? '<div class="loan-preview"><strong>'+schedule.length+' mensualités '+(d.source==='bank' ? 'lues dans l’échéancier' : 'calculées')+'</strong>'+
+    (st ? '<div class="loan-preview"><strong>'+schedule.length+' mensualités '+(d.source==='bank' ? 'lues dans l’échéancier' : (d.source==='existing' ? '(échéancier actuel)' : 'calculées'))+'</strong>'+
       '<span class="faint small">Du '+fmtDate(schedule[0][0])+' au '+fmtDate(st.end)+' · mensualité '+fmtMoney(schedule[0][1])+' · intérêts '+fmtMoney(st.interestTotal)+' · '+st.paidCount+' déjà passée'+(st.paidCount>1?'s':'')+' · capital restant dû aujourd’hui : '+fmtMoney(st.capitalLeft)+'</span>'+
       (d.warning ? '<span class="small" style="color:var(--caramel);">'+escapeHtml(d.warning)+'</span>' : '')+'</div>'+
       '<div class="field"><label for="ln-account">Mensualités dans tes comptes</label><select id="ln-account" name="accountId">'+
         '<option value="">Ne pas les enregistrer</option>'+
-        state.accounts.map(function(a){ return '<option value="'+a.id+'"'+(!rec && main && a.id===main.id ? ' selected' : '')+'>Les enregistrer sur '+escapeHtml(a.name)+'</option>'; }).join('')+
+        state.accounts.map(function(a){ return '<option value="'+a.id+'"'+(a.id===selAcc ? ' selected' : '')+'>Les enregistrer sur '+escapeHtml(a.name)+'</option>'; }).join('')+
       '</select>'+
-      '<label class="check-row" style="margin-top:8px;"><input type="checkbox" name="firstOfMonth" checked> Compter chaque mensualité le 1er du mois</label>'+
+      '<label class="check-row" style="margin-top:8px;"><input type="checkbox" name="firstOfMonth"'+(firstOn?' checked':'')+'> Compter chaque mensualité le 1er du mois</label>'+
       '<span class="faint small">'+(rec ? '⚠️ Une récurrence de '+fmtMoney(rec.amount)+' existe déjà (« '+escapeHtml(rec.note||rec.category)+' ») : laisse « Ne pas les enregistrer » pour ne pas la compter deux fois.' : 'Une dépense « Crédit » sera ajoutée à chaque échéance, à partir de la prochaine. Les mensualités passées ne sont pas rajoutées.')+'</span></div>'+
-      '<div class="form-actions"><button type="submit" class="btn btn-primary">Enregistrer le crédit</button><button type="button" class="btn btn-ghost" data-act="loan-cancel">Annuler</button></div>'
+      (editing ? '<p class="faint small" style="margin:0 0 10px;">Les mensualités déjà enregistrées dans tes comptes ne bougent pas ; les suivantes suivront l’échéancier modifié.</p>' : '')+
+      '<div class="form-actions"><button type="submit" class="btn btn-primary">'+(editing ? 'Enregistrer les modifications' : 'Enregistrer le crédit')+'</button><button type="button" class="btn btn-ghost" data-act="loan-cancel">Annuler</button></div>'
     : '<div class="form-actions"><button type="button" class="btn btn-ghost" data-act="loan-cancel">Annuler</button></div>')+
   '</form>';
 }
@@ -2327,6 +2351,10 @@ function readLoanDraft(){
     return;
   }
   d.principal = parseFloat(fd.get('principal')); d.rate = parseFloat(fd.get('rate')); d.months = parseInt(fd.get('months'),10); d.first = String(fd.get('first')||'');
+  var o = d.orig;
+  if(o && o.schedule && Math.abs((d.principal||0)-(o.principal||0))<0.005 && (isFinite(d.rate) ? d.rate : null)===(isFinite(o.rate) ? o.rate : null) && d.months===o.months && d.first===o.first){
+    d.schedule = o.schedule; d.source = 'existing'; return;
+  }
   if(!(d.principal>0) || !(d.months>0 && d.months<=600) || !validDate(d.first) || !(d.rate>=0)){ d.error = 'Pour calculer, il faut le montant, le taux, la durée et la date de la première échéance.'; return; }
   d.schedule = computeLoanSchedule(d.principal, d.rate, d.months, d.first); d.source = 'computed';
   d.warning = 'Échéancier calculé : il peut différer de quelques centimes de celui de ta banque (arrondis, assurance).';
@@ -5781,6 +5809,10 @@ function handleAction(btn, act){
   }
   else if(act==='salary-later'){ state.payDismissed = btn.getAttribute('data-date')||''; saveUiPrefs(); renderPageShell(); }
   else if(act==='loan-new'){ if(state.page!=='loans') navigateTo('loans'); state.loanDraft = {}; renderLoansPage(); var ln = document.getElementById('ln-name'); if(ln) ln.focus(); }
+  else if(act==='loan-edit'){
+    var le = (state.loans||[]).find(function(l){ return l.id===btn.getAttribute('data-id'); });
+    if(le){ state.loanDraft = editLoanDraft(le); renderLoansPage(); var fs = document.getElementById('loan-form'); if(fs && fs.scrollIntoView) fs.scrollIntoView({behavior:'smooth', block:'start'}); }
+  }
   else if(act==='loan-cancel'){ state.loanDraft = null; renderLoansPage(); }
   else if(act==='loan-read'){ readLoanDraft(); renderLoansPage(); var pv = document.querySelector('.loan-preview, #loan-form .small'); if(pv && pv.scrollIntoView) pv.scrollIntoView({block:'center'}); }
   else if(act==='loan-toggle'){ var lid = btn.getAttribute('data-id'); state.loanOpen = state.loanOpen||{}; state.loanOpen[lid] = !state.loanOpen[lid]; renderLoansPage(); }
@@ -5980,6 +6012,14 @@ document.addEventListener('submit', function(e){
     readLoanDraft();
     var ld = state.loanDraft;
     if(!ld || !ld.schedule){ renderLoansPage(); return; }
+    var firstChecked = new FormData(form).get('firstOfMonth')==='on';
+    if(ld.editId){
+      updateLoan(ld.editId, {name:ld.name, principal:ld.principal, rate:ld.rate, schedule:ld.schedule, fundsDate:ld.fundsDate});
+      updateLoanRecording(ld.editId, acc, firstChecked);
+      showToast('Crédit « '+(ld.name||'')+' » mis à jour.');
+      state.loanDraft = null; renderLoansPage();
+      return;
+    }
     createLoan({name:ld.name, principal:ld.principal, rate:ld.rate, schedule:ld.schedule, fundsDate:ld.fundsDate, accountId:acc && state.accounts.some(function(a){ return a.id===acc; }) ? acc : '', recordDay:new FormData(form).get('firstOfMonth')==='on' ? 1 : 0});
     state.loanDraft = null; renderLoansPage();
     return;

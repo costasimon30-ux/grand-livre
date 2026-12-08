@@ -622,3 +622,15 @@ test('credits: payments can be counted on the 1st of the month, also on an exist
  c.updateLoanRecording('L2','',false);assert.equal(old.accountId,undefined);assert.equal(old.recordFrom,undefined);
  assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
 });
+test('credits: an existing loan can be edited without losing its schedule',()=>{
+ const c=setup();let n=0;c.genId=()=> 'L'+(++n);
+ const sched=c.computeLoanSchedule(1200,9,24,'2026-01-04');
+ const loan=c.createLoan({name:'Prêt test',principal:1200,rate:9,schedule:sched,fundsDate:'2025-12-05'});
+ const d=c.editLoanDraft(loan);assert.equal(d.editId,'L1');assert.equal(d.first,'2026-01-04');assert.equal(d.months,24);assert.equal(d.source,'existing');
+ assert.equal(c.updateLoan('L1',{name:'  Prêt   voiture ',principal:1200,rate:9,schedule:d.schedule,fundsDate:'2025-12-05'}),true);
+ assert.equal(loan.name,'Prêt voiture');assert.equal(loan.schedule,sched,'same schedule kept');
+ const longer=c.computeLoanSchedule(1200,9,36,'2026-01-04');c.updateLoan('L1',{name:'Prêt voiture',principal:1200,rate:9,schedule:longer});
+ assert.equal(loan.months,36);assert.equal(loan.schedule.length,36);
+ c.updateLoan('L1',{name:'',principal:0,rate:NaN});assert.equal(loan.name,'Prêt voiture','empty name ignored');assert.equal(loan.principal,1200);assert.equal(loan.rate,undefined);
+ assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
+});
