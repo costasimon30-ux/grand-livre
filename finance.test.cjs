@@ -687,3 +687,34 @@ test('loan: missing catch-up rows are added after the last capital, and the amou
  c.state.loans=[{id:'L',name:'Test',principal:1000,schedule:p.rows,updatedAt:1}];
  assert.equal(c.loansSummary('2026-04-15').capitalLeft,403);
 });
+test('loan: deferring the next instalment moves it to the end, notes the fee, and can be undone',()=>{
+ const c=setup();
+ // fictional loan: 600 €, 0 %, 6 instalments of 100 € on the 5th, recorded on the 1st of the month on account a
+ const schedule=c.computeLoanSchedule(600,0,6,'2026-07-05');
+ const loan={id:'D',name:'Prêt fictif',principal:600,schedule:plain(schedule),accountId:'a',recordFrom:'2026-06-01',recordDay:1,updatedAt:1};
+ c.state.loans=[loan];c.materializeLoans('2026-10-02');
+ assert.ok(c.state.transactions.some(t=>t.id==='loan_D_2026-10-05'),'October already recorded on the 1st');
+ const before=c.loanStatus(loan,'2026-10-02');
+ assert.equal(c.deferLoanPayment('D',-1,'2026-10-02'),false,'negative fee refused');
+ assert.equal(c.deferLoanPayment('D',12.5,'2026-10-02'),'2026-10-05');
+ const rows=plain(loan.schedule);
+ assert.equal(rows.length,7);assert.equal(rows[3][1],0);assert.equal(rows[3][6],100);assert.equal(rows[5][6],100);
+ assert.deepEqual(rows[6],['2027-01-05',100,0,0,0,0,0],'caught up after the last instalment');
+ assert.ok(!c.state.transactions.some(t=>t.id==='loan_D_2026-10-05'),'the recorded instalment is removed');
+ assert.ok(c.tombs('transactions')['loan_D_2026-10-05']);
+ const fee=c.state.transactions.find(t=>t.id==='loan_D_fee_2026-10-05');assert.equal(fee.amount,12.5);assert.equal(fee.date,'2026-10-01');
+ const st=c.loanStatus(loan,'2026-10-02');
+ assert.equal(st.count,7);assert.equal(st.end,'2027-01-05');assert.equal(st.fees,12.5);assert.equal(st.feesLeft,12.5);
+ assert.equal(st.remainingToPay,Math.round((before.remainingToPay+12.5)*100)/100,'same total, plus the fee');
+ assert.equal(st.next,'2026-11-05');
+ assert.doesNotThrow(()=>c.validatePayload(plain({...c.dataPayload()}),true));
+ // a second deferral stacks
+ assert.equal(c.deferLoanPayment('D',0,'2026-10-02'),'2026-11-05');assert.equal(loan.schedule.length,8);assert.equal(loan.schedule[5][6],200);
+ assert.equal(c.undoLoanDeferral('D','2026-11-05','2026-10-02'),true);
+ assert.equal(c.undoLoanDeferral('D','2026-10-05','2026-10-02'),true);
+ assert.deepEqual(plain(loan.schedule),plain(schedule),'back to the original schedule');assert.equal(loan.deferrals,undefined);
+ assert.ok(!c.state.transactions.some(t=>t.id==='loan_D_fee_2026-10-05'),'fee removed');
+ assert.equal(loan.txRev['2026-10-05'],1);assert.ok(c.state.transactions.some(t=>t.id==='loan_D_2026-10-05_r1'&&t.amount===100),'the instalment comes back under a new id');
+ c.materializeLoans('2026-10-02');assert.equal(c.state.transactions.filter(t=>t.loanId==='D'&&t.date==='2026-10-01').length,1,'no duplicate');
+ assert.doesNotThrow(()=>c.validatePayload(plain({...c.dataPayload()}),true));
+});
