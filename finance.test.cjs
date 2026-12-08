@@ -576,3 +576,33 @@ test('the Funko Wiki catalogue (CC BY-SA) loads, has valid image links and compl
  const espeon=c.searchCatalog(idx,'884 soft color',5)[0];assert.equal(espeon.name,'Espeon (Soft Color)');assert.equal(espeon.source,'Wiki');assert.equal(espeon.year,'2026');assert.match(espeon.image,/^https:\/\/funko\.fandom\.com\/wiki\/Special:FilePath\//);
  assert.equal(c.searchCatalog(idx,'1709 stitch balloon',5)[0].name,'Stitch with Balloon','a 2026 Disney release');
 });
+test('credits: a pasted bank schedule is read, with its header, and the status follows the date',()=>{
+ const c=setup();
+ const fr=n=>n.toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,' ')+'€';const fd=iso=>iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4);
+ const sched=plain(c.computeLoanSchedule(1200,9,24,'2026-01-04'));
+ assert.equal(sched.length,24);assert.equal(sched[23][4],0);assert.equal(sched[0][1],54.82);
+ const text='Montant emprunté: 1 200,00 €\nDurée de remboursement: 24 mois\nTAEG: 9,00 %\nAssurance: -\nDate de mise à disposition des fonds: 05/12/2025\n\nDate Montant de la mensualité Capital amorti Montant des intérêts inclus dans la mensualité Capital restant dû\n'+
+  sched.map(r=>fd(r[0])+'\n'+fr(r[1])+'\n'+fr(r[2])+'\n'+fr(r[3])+'\n'+fr(r[4])).join('\n');
+ const p=plain(c.parseLoanText(text));
+ assert.deepEqual({principal:p.principal,months:p.months,rate:p.rate,insurance:p.insurance,fundsDate:p.fundsDate,n:p.rows.length},{principal:1200,months:24,rate:9,insurance:0,fundsDate:'2025-12-05',n:24});
+ assert.deepEqual(p.rows,sched,'every row read back exactly');
+ assert.deepEqual(plain(c.parseLoanText(text.replace(/\n(?=\d{2},|\d{1,3} \d{3},)/g,' '))).rows,sched,'cells on one line too');
+ const st=c.loanStatus({principal:1200,schedule:sched},'2026-09-22');
+ assert.equal(st.paidCount,9);assert.equal(st.restCount,15);assert.equal(st.capitalLeft,sched[8][4]);assert.equal(st.next,'2026-10-04');assert.equal(st.end,'2027-12-04');
+ assert.equal(Math.round((st.paid+st.remainingToPay)*100),Math.round(st.totalCost*100));assert.equal(st.done,false);
+ assert.equal(c.loanStatus({principal:1200,schedule:sched},'2028-01-01').done,true);
+});
+test('credits: monthly payments are recorded from the next due date only, and count in the daily allowance',()=>{
+ const c=setup();let n=0;c.genId=()=> 'L'+(++n);c.state.accounts[0].initialBalance=3000;c.setApplePayAccount('a',true);
+ const sched=c.computeLoanSchedule(1200,9,24,'2026-01-04');
+ const loan=c.createLoan({name:'Prêt test',principal:1200,rate:9,schedule:sched,accountId:'a'});
+ assert.equal(loan.recordFrom,'2026-09-23');assert.equal(c.materializeLoans('2026-09-22'),false,'no back-filling');
+ assert.equal(c.dailyAllowance('2026-09-22').planned,0,'nothing due before the end of September');assert.equal(c.dailyAllowance('2026-10-01').planned,-sched[9][1],'the 4 October payment is planned');
+ assert.equal(c.materializeLoans('2026-10-05'),true);const t=c.state.transactions.find(t=>t.id==='loan_L1_2026-10-04');
+ assert.deepEqual({a:t.accountId,amount:t.amount,cat:t.category},{a:'a',amount:sched[9][1],cat:'Crédit'});
+ assert.equal(c.materializeLoans('2026-10-05'),false,'only once');
+ c.state.transactions=c.state.transactions.filter(x=>x.id!==t.id);c.markDeleted('transactions',t.id);assert.equal(c.materializeLoans('2026-10-05'),false,'a deleted payment stays deleted');
+ const data=plain(c.dataPayload());assert.doesNotThrow(()=>c.validatePayload(data,true));
+ assert.throws(()=>c.validatePayload({...data,loans:[{...data.loans[0],schedule:[['2026-13-01',1,1,0,0]]}]},true));
+ assert.equal(c.deleteLoan('L1'),true);assert.ok(c.tombs('loans').L1);
+});
