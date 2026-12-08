@@ -718,3 +718,16 @@ test('loan: deferring the next instalment moves it to the end, notes the fee, an
  c.materializeLoans('2026-10-02');assert.equal(c.state.transactions.filter(t=>t.loanId==='D'&&t.date==='2026-10-01').length,1,'no duplicate');
  assert.doesNotThrow(()=>c.validatePayload(plain({...c.dataPayload()}),true));
 });
+test('recurring coverage index: deleted, suffixed and hand-moved occurrences all count as covered',()=>{
+ const c=setup();const r=rule({id:"r_1",day:5,startDate:'2026-06-01'});c.state.recurring=[r];
+ c.state.transactions=[tx({id:'rec_r_1_2026-06-x2',recurringId:'r_1',date:'2026-06-05'}),tx({id:'manual',recurringId:'r_1',recurringMonth:'2026-07',date:'2026-07-28'})];
+ c.tombs('transactions')['rec_r_1_2026-08']=1;
+ const idx=c.recurringCoverIndex();
+ assert.equal(c.recurringCovered(r,'2026-06-05',idx),true,'suffixed id');
+ assert.equal(c.recurringCovered(r,'2026-07-05',idx),true,'moved by hand, same month');
+ assert.equal(c.recurringCovered(r,'2026-08-05',idx),true,'deleted stays deleted');
+ assert.equal(c.recurringCovered(r,'2026-09-05',idx),false);
+ assert.equal(c.recurringCovered(r,'2026-09-05'),false,'works without a prebuilt index');
+ c.materializeRecurring();
+ assert.deepEqual(plain(c.state.transactions.filter(t=>t.recurringId==='r_1').map(t=>t.recurringMonth||t.date.slice(0,7)).sort()),['2026-06','2026-07','2026-09']);
+});
