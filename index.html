@@ -374,6 +374,10 @@
   /* crédits */
   .loan-card{padding:20px 22px;margin-bottom:14px;}
   .loan-card.is-done{opacity:.7;}
+  .loan-card.is-folded{padding-block:4px;}
+  .loan-card .loan-fold-head{grid-template-columns:minmax(0,1fr) auto auto;padding:12px 0;}
+  .loan-card.is-folded .loan-fold-head{border-bottom:0;}
+  .loan-fold-name{font-size:15px;font-weight:700;}
   .loan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}
   .loan-head h3{font-size:14px;margin:0 0 4px;}
   .loan-actions{display:flex;gap:6px;flex:none;}
@@ -2389,8 +2393,19 @@ function loansDashboardHTML(){
 function loanCardHTML(loan){
   var s2 = loanStatus(loan), acc = loan.accountId ? state.accounts.find(function(a){ return a.id===loan.accountId; }) : null;
   var open = !!(state.loanOpen && state.loanOpen[loan.id]), key = 'loan:'+loan.id, today = todayStr();
-  return '<div class="card loan-card'+(s2.done?' is-done':'')+'">'+
-    '<div class="loan-head"><div><h3>'+escapeHtml(loan.name)+'</h3>'+
+  /* repliée par défaut, comme les récurrences : le restant dû et les
+     mensualités restantes ; on déplie pour le détail */
+  var unfolded = !!(state.loanUnfold && state.loanUnfold[loan.id]);
+  var foldHead = '<button class="rec-group-head loan-fold-head" data-act="loan-fold" data-id="'+loan.id+'" aria-expanded="'+unfolded+'">'+
+    '<span class="rec-group-label loan-fold-name">'+escapeHtml(loan.name)+'<span class="rec-group-count">'+
+      (s2.done ? 'Remboursé le '+fmtDate(s2.end) : s2.restCount+' mensualité'+(s2.restCount>1?'s':'')+' restante'+(s2.restCount>1?'s':'')+(s2.next ? ' · prochaine le '+fmtDate(s2.next) : ''))+
+    '</span></span>'+
+    '<span class="rec-group-total mono'+(s2.done?'':' neg')+'">'+(s2.done ? '✓' : fmtMoney(s2.owedLeft))+'</span>'+
+    '<span class="rec-group-chev" aria-hidden="true">'+(unfolded?'▾':'▸')+'</span>'+
+  '</button>';
+  if(!unfolded) return '<div class="card loan-card is-folded'+(s2.done?' is-done':'')+'">'+foldHead+'</div>';
+  return '<div class="card loan-card'+(s2.done?' is-done':'')+'">'+foldHead+
+    '<div class="loan-head"><div>'+
       '<span class="faint small">'+fmtMoney(loan.principal)+' empruntés'+(isFinite(loan.rate) ? ' · TAEG '+String(loan.rate).replace('.',',')+' %' : '')+' · '+s2.count+' mois'+(loan.fundsDate ? ' · fonds le '+fmtDate(loan.fundsDate) : '')+'</span></div>'+
       '<div class="loan-actions"><button class="icon-btn" data-act="loan-edit" data-id="'+loan.id+'" aria-label="Modifier le crédit">'+icon('edit')+'</button>'+
       '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="loan-del" data-id="'+loan.id+'" aria-label="Supprimer le crédit">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button></div></div>'+
@@ -2453,6 +2468,10 @@ function renderLoansPage(){
     '<div class="rec-figure"><span class="hero-label">Par mois</span><span class="rec-amount mono">'+fmtMoney(sum.monthly)+'</span></div>'+
     '<div class="rec-figure"><span class="hero-label">Reste à payer</span><span class="rec-amount mono">'+fmtMoney(sum.remainingToPay)+'</span></div>'+
     '<p class="faint small rec-note">'+sum.count+' crédit'+(sum.count>1?'s':'')+' en cours · dernière échéance le '+fmtDate(sum.end)+'.</p></div>';
+  if(loans.length>1){
+    var allUnfolded = loans.every(function(l){ return state.loanUnfold && state.loanUnfold[l.id]; });
+    html += '<div class="rec-fold-all"><button class="btn btn-ghost btn-sm" data-act="loan-fold-all" data-open="'+(allUnfolded?'0':'1')+'">'+(allUnfolded?'Tout replier':'Tout déplier')+'</button></div>';
+  }
   html += loans.length ? loans.map(loanCardHTML).join('') : (state.loanDraft ? '' : '<div class="card card-pad empty">Aucun crédit. Touche « Nouveau crédit » pour coller l’échéancier de ta banque, ou le calculer à partir du montant, du taux et de la durée.</div>');
   c.innerHTML = html;
 }
@@ -5901,6 +5920,8 @@ function handleAction(btn, act){
     if(undoLoanDeferral(btn.getAttribute('data-id'), btn.getAttribute('data-date'))) showToast('Report annulé : la mensualité du '+fmtDate(btn.getAttribute('data-date'))+' est de retour.');
     renderLoansPage();
   }
+  else if(act==='loan-fold'){ var fid2 = btn.getAttribute('data-id'); state.loanUnfold = state.loanUnfold||{}; if(state.loanUnfold[fid2]) delete state.loanUnfold[fid2]; else state.loanUnfold[fid2] = 1; renderLoansPage(); }
+  else if(act==='loan-fold-all'){ state.loanUnfold = {}; if(btn.getAttribute('data-open')==='1') (state.loans||[]).forEach(function(l){ state.loanUnfold[l.id] = 1; }); renderLoansPage(); }
   else if(act==='loan-toggle'){ var lid = btn.getAttribute('data-id'); state.loanOpen = state.loanOpen||{}; state.loanOpen[lid] = !state.loanOpen[lid]; renderLoansPage(); }
   else if(act==='loan-del'){
     var ldid = btn.getAttribute('data-id'), lkey = 'loan:'+ldid;
