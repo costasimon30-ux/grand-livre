@@ -2164,6 +2164,9 @@ function addMonths(iso, n){
   while(m>12){ m-=12; y++; } while(m<1){ m+=12; y--; }
   return y+'-'+pad2(m)+'-'+pad2(Math.min(d, daysInMonth(y,m)));
 }
+/* Le TAEG affiché par la banque est un taux annuel composé ; le calcul des
+   mensualités prend le taux mensuel × 12. 14,99 % de TAEG → 14,05 %. */
+function taegToNominal(taeg){ return taeg>0 ? 12*(Math.pow(1+taeg/100, 1/12)-1)*100 : 0; }
 /* Échéancier calculé (mensualités constantes) quand on n'a pas celui de la banque. */
 function computeLoanSchedule(principal, ratePct, months, firstDue){
   var r = (ratePct||0)/100/12, rows = [], rem = Math.round(principal*100);
@@ -2467,10 +2470,10 @@ function loanFormHTML(){
     '<h3>'+(editing ? 'Modifier le crédit' : 'Nouveau crédit')+'</h3>'+
     '<div class="field"><label for="ln-name">Nom</label><input id="ln-name" name="name" maxlength="60" value="'+escapeHtml(d.name||'')+'" placeholder="Ex. Prêt auto, crédit conso…"></div>'+
     '<div class="field"><label for="ln-text">Échéancier de la banque</label><textarea id="ln-text" name="text" rows="5" placeholder="Ouvre le PDF de l’échéancier, sélectionne tout le tableau (avec l’en-tête si possible), copie, puis colle ici.">'+escapeHtml(d.text||'')+'</textarea>'+
-      '<span class="faint small">'+(editing ? 'Laisse vide pour garder l’échéancier actuel. Colle un nouvel échéancier pour le remplacer, ou change le montant, le taux, la durée ou la première échéance pour le recalculer.' : 'Ou laisse vide et remplis le montant, le taux, la durée et la première échéance : l’app calcule l’échéancier.')+'</span></div>'+
+      '<span class="faint small">'+(editing ? 'Laisse vide pour garder l’échéancier actuel. Colle un nouvel échéancier pour le remplacer, ou change le montant, le TAEG, la durée ou la première échéance pour le recalculer.' : 'Ou laisse vide et remplis le montant, le TAEG, la durée et la première échéance : l’app calcule l’échéancier.')+'</span></div>'+
     '<div class="field-grid">'+
       '<div class="field"><label for="ln-principal">Montant emprunté (€)</label><input id="ln-principal" name="principal" type="number" step="0.01" inputmode="decimal" value="'+(isFinite(d.principal)?d.principal:'')+'"></div>'+
-      '<div class="field"><label for="ln-rate">Taux / TAEG (%)</label><input id="ln-rate" name="rate" type="number" step="0.01" inputmode="decimal" value="'+(isFinite(d.rate)?d.rate:'')+'"></div>'+
+      '<div class="field"><label for="ln-rate">TAEG (%)</label><input id="ln-rate" name="rate" type="number" step="0.01" inputmode="decimal" value="'+(isFinite(d.rate)?d.rate:'')+'"><span class="faint small">Celui affiché par ta banque.</span></div>'+
     '</div>'+
     '<div class="field-grid">'+
       '<div class="field"><label for="ln-months">Durée (mois)</label><input id="ln-months" name="months" type="number" min="1" max="600" inputmode="numeric" value="'+(d.months||'')+'"></div>'+
@@ -2522,9 +2525,9 @@ function readLoanDraft(){
     if(cu.added) d.info = cu.added+' mensualité'+(cu.added>1?'s':'')+' de rattrapage des reports ajoutée'+(cu.added>1?'s':'')+' à la fin de l’échéancier. ';
     return;
   }
-  if(!(d.principal>0) || !(d.months>0 && d.months<=600) || !validDate(d.first) || !(d.rate>=0)){ d.error = 'Pour calculer, il faut le montant, le taux, la durée et la date de la première échéance.'; return; }
-  d.schedule = computeLoanSchedule(d.principal, d.rate, d.months, d.first); d.source = 'computed';
-  d.warning = 'Échéancier calculé : il peut différer de quelques centimes de celui de ta banque (arrondis, assurance).';
+  if(!(d.principal>0) || !(d.months>0 && d.months<=600) || !validDate(d.first) || !(d.rate>=0)){ d.error = 'Pour calculer, il faut le montant, le TAEG, la durée et la date de la première échéance.'; return; }
+  d.schedule = computeLoanSchedule(d.principal, taegToNominal(d.rate), d.months, d.first); d.source = 'computed';
+  d.warning = 'Échéancier calculé d’après le TAEG : le capital restant dû peut différer d’un euro environ de celui de ta banque (intérêts comptés au jour près, assurance).';
 }
 
 /* ---------- ce que je dois à ma compagne ----------
