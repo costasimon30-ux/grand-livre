@@ -734,3 +734,12 @@ test('recurring coverage index: deleted, suffixed and hand-moved occurrences all
  c.materializeRecurring();
  assert.deepEqual(plain(c.state.transactions.filter(t=>t.recurringId==='r_1').map(t=>t.recurringMonth||t.date.slice(0,7)).sort()),['2026-06','2026-07','2026-09']);
 });
+test('credits: the TAEG typed in is converted to the monthly rate before computing the instalments',()=>{
+ const c=setup();
+ assert.equal(c.taegToNominal(0),0);assert.equal(Math.round(c.taegToNominal(12)*10000)/10000,11.3866);
+ // fictional loan: 1 000 €, TAEG 12 %, 12 months -> instalment from the 11.3866 % monthly-based rate
+ const s=c.computeLoanSchedule(1000,c.taegToNominal(12),12,'2026-01-10');
+ assert.equal(s[0][1],88.56,'not 88.85, which a 12 % monthly-based rate would give');
+ assert.equal(c.computeLoanSchedule(1000,12,12,'2026-01-10')[0][1],88.85);
+ assert.equal(Math.round(s.reduce((t,r)=>t+r[2],0)*100)/100,1000,'the whole capital is repaid');
+});
