@@ -442,6 +442,7 @@
   .todo-done-foot{display:flex;justify-content:flex-end;padding:10px 0 8px;}
   .todo-banner{border-left-color:var(--forest);}
   .shop-basket .todo-group-head{cursor:default;}
+  .shop-offline{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--bg-sunken);color:var(--ink-soft);}
   .todo-views{flex-wrap:wrap;}
   .owed-hero{padding:24px;margin-bottom:16px;}
   .owed-amount{font-size:40px;font-weight:800;line-height:1.1;margin-top:6px;}
@@ -1509,21 +1510,21 @@ function parseInboxEntry(name, text){
 }
 
 function ghListDir(path){
-  return fetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch)+'&nocache='+Date.now(), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
+  return ghFetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch)+'&nocache='+Date.now(), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
     if(res.status===404) return [];
     if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
     return res.json().then(function(list){ return Array.isArray(list) ? list : []; });
   });
 }
 function ghGetFileText(path){
-  return fetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
+  return ghFetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
     if(res.status===404) return null;
     if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
     return res.json().then(function(j){ return decodeB64(j.content||''); });
   });
 }
 function ghDeleteFile(path, sha, message){
-  return fetch(contentsUrl(path), {
+  return ghFetch(contentsUrl(path), {
     method:'DELETE',
     headers:ghHeaders({'Content-Type':'application/json'}),
     body:JSON.stringify({message:message, sha:sha, branch:sync.branch})
@@ -2083,14 +2084,14 @@ function writeSiriSummary(){
   var text = JSON.stringify(siriSummary(), null, 2);
   if(text===sync.siriLast) return Promise.resolve(false);
   var path = siriPath();
-  return fetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
+  return ghFetch(contentsUrl(path)+'?ref='+encodeURIComponent(sync.branch), {headers:ghHeaders(), cache:'no-store'}).then(function(res){
     if(res.status===404) return null;
     if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
     return res.json().then(function(j){ return j.sha; });
   }).then(function(sha){
     var body = {message:'Grand Livre — résumé pour Siri', content:encodeB64(text), branch:sync.branch};
     if(sha) body.sha = sha;
-    return fetch(contentsUrl(path), {method:'PUT', headers:ghHeaders({'Content-Type':'application/json'}), body:JSON.stringify(body)});
+    return ghFetch(contentsUrl(path), {method:'PUT', headers:ghHeaders({'Content-Type':'application/json'}), body:JSON.stringify(body)});
   }).then(function(res){
     if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
     sync.siriLast = text; sync.siriAt = new Date().toISOString(); sync.siriError = '';
@@ -2992,6 +2993,7 @@ function renderTodosPage(){
       return '<button class="btn btn-sm '+(on?'btn-primary':'btn-ghost')+'" data-act="todo-view" data-view="'+o[0]+'"'+(on?' aria-current="true"':'')+'>'+o[1]+'</button>'; }).join('')+'</div>'+
     '<span class="faint small">'+(shop ? counts.shop+' article'+(counts.shop>1?'s':'')+(counts.basket ? ' · '+counts.basket+' dans le panier' : '') :
       counts.pending+' à faire'+(counts.overdue ? ' · <span class="todo-late">'+counts.overdue+' en retard</span>' : ''))+'</span></div>';
+  if(shop && syncConfigured() && (sync.status==='offline' || !navigator.onLine)) html += '<p class="small shop-offline">📶 Pas de réseau : tes coches sont gardées sur ce téléphone et partiront toutes seules au retour du réseau.</p>';
   var groups = shop ? shopGroups() : todoGroups(view, today);
   if(!groups.length) html += '<div class="card card-pad empty">'+(shop ? (counts.basket ? 'Tout est dans le panier 🎉' : 'Liste de courses vide. Ajoute un article ci-dessus.') : (counts.done ? 'Tout est fait 🎉' : 'Aucune tâche. Écris-en une ci-dessus.'))+'</div>';
   groups.forEach(function(g){
@@ -4277,7 +4279,7 @@ function photoPath(id){
 }
 function ghGetPhotoFile(id){
   var url = contentsUrl(photoPath(id))+'?ref='+encodeURIComponent(sync.branch);
-  return fetch(url, {headers:ghHeaders(), cache:'no-store'}).then(function(res){
+  return ghFetch(url, {headers:ghHeaders(), cache:'no-store'}).then(function(res){
     if(res.status===404) return null;
     if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
     return res.json();
@@ -4285,7 +4287,7 @@ function ghGetPhotoFile(id){
 }
 function ghUploadPhoto(id, blob){
   return blobToB64(blob).then(function(b64){
-    return fetch(contentsUrl(photoPath(id)), {
+    return ghFetch(contentsUrl(photoPath(id)), {
       method:'PUT',
       headers:ghHeaders({'Content-Type':'application/json'}),
       body:JSON.stringify({message:'Grand Livre — photo '+id, content:b64, branch:sync.branch})
@@ -4299,7 +4301,7 @@ function ghUploadPhoto(id, blob){
 function ghDeletePhoto(id){
   return ghGetPhotoFile(id).then(function(file){
     if(!file) return;
-    return fetch(contentsUrl(photoPath(id)), {
+    return ghFetch(contentsUrl(photoPath(id)), {
       method:'DELETE',
       headers:ghHeaders({'Content-Type':'application/json'}),
       body:JSON.stringify({message:'Grand Livre — photo retirée', sha:file.sha, branch:sync.branch})
@@ -5560,9 +5562,39 @@ function ghMessage(res, body){
   try{ m = (JSON.parse(body)||{}).message || ''; }catch(e){}
   return 'GitHub a répondu '+res.status+(m?' : '+m:'');
 }
+/* Appel à GitHub avec un délai maximum. Dans un magasin où le réseau est
+   presque absent, l'iPhone ne se dit pas « hors ligne » et une requête peut
+   pendre plus d'une minute : passé le délai, on abandonne et on fait comme
+   hors ligne (tout reste enregistré sur l'appareil, l'envoi sera retenté).
+   Le délai grandit avec la taille de l'envoi (photos). */
+var GH_TIMEOUT = 25000;
+var OFFLINE_MSG = 'Réseau absent ou trop faible. Tes changements sont gardés sur ce téléphone et partiront tout seuls.';
+function ghFetch(url, opts){
+  opts = opts || {};
+  if(typeof AbortController==='undefined') return fetch(url, opts);
+  var ctrl = new AbortController(), size = opts.body ? String(opts.body).length : 0;
+  var ms = GH_TIMEOUT + Math.min(120000, Math.round(size/20000)*1000);
+  var timer = setTimeout(function(){ ctrl.abort(); }, ms);
+  var o = {}; Object.keys(opts).forEach(function(k){ o[k] = opts[k]; }); o.signal = ctrl.signal;
+  return fetch(url, o).then(function(res){ clearTimeout(timer); return res; }, function(err){
+    clearTimeout(timer);
+    var e = new Error(err && err.name==='AbortError' ? 'Réseau trop lent : délai dépassé.' : ((err && err.message) || 'Réseau indisponible.'));
+    e.offline = true;
+    throw e;
+  });
+}
+/* Réseau faible : pas d'événement « online » pour relancer. On retente donc
+   seul, de plus en plus espacé (20 s, 40 s, 80 s… jusqu'à 5 min). */
+var syncRetryTimer = null, syncRetryDelay = 0;
+function scheduleSyncRetry(){
+  clearTimeout(syncRetryTimer);
+  syncRetryDelay = Math.min(300000, syncRetryDelay ? syncRetryDelay*2 : 20000);
+  syncRetryTimer = setTimeout(function(){ syncRetryTimer = null; if(syncConfigured() && sync.dirty) syncNow(); }, syncRetryDelay);
+}
+function clearSyncRetry(){ clearTimeout(syncRetryTimer); syncRetryTimer = null; syncRetryDelay = 0; }
 function ghFetchData(){
   var url = contentsUrl()+'?ref='+encodeURIComponent(sync.branch)+'&nocache='+Date.now();
-  return fetch(url, {headers:ghHeaders(), cache:'no-store'}).then(function(res){
+  return ghFetch(url, {headers:ghHeaders(), cache:'no-store'}).then(function(res){
     if(res.status===404) return {missing:true};
     if(!res.ok) return res.text().then(function(t){ throw new Error(ghMessage(res,t)); });
     return res.json().then(function(j){
@@ -5580,7 +5612,7 @@ function ghWriteData(jsonText, sha){
     branch: sync.branch
   };
   if(sha) body.sha = sha;
-  return fetch(contentsUrl(), {
+  return ghFetch(contentsUrl(), {
     method:'PUT',
     headers: ghHeaders({'Content-Type':'application/json'}),
     body: JSON.stringify(body)
@@ -5616,7 +5648,8 @@ function syncNow(manual, attempt){
   }
   if(sync.status==='syncing'){ sync.dirty = true; return Promise.resolve(false); }
   if(!navigator.onLine){
-    setSyncStatus('offline', "Hors ligne. Tes saisies partiront dès le retour du réseau.");
+    setSyncStatus('offline', OFFLINE_MSG);
+    if(sync.dirty) scheduleSyncRetry();
     if(recurringHold){ recurringHold = false; if(materializeRecurring()) refreshAfterSync(); }
     return Promise.resolve(false);
   }
@@ -5652,6 +5685,7 @@ function syncNow(manual, attempt){
     sync.sha = res.sha;
     sync.lastSyncAt = new Date().toISOString();
     saveSyncSettings();
+    clearSyncRetry();
     setSyncStatus('idle', '');
     if(manual) showToast(res.pushed ? 'Synchronisé avec GitHub.' : 'Déjà à jour.');
     /* les photos suivent les données : envois en attente, puis ménage local */
@@ -5682,9 +5716,10 @@ function syncNow(manual, attempt){
       sync.dirty = true;
       return syncNow(manual, attempt+1);
     }
-    var offline = !navigator.onLine || (err && /Failed to fetch|NetworkError|Load failed/i.test(err.message||''));
+    var offline = !navigator.onLine || (err && (err.offline || /Failed to fetch|NetworkError|Load failed/i.test(err.message||'')));
     if(offline){
-      setSyncStatus('offline', "Hors ligne. Tes saisies partiront dès le retour du réseau.");
+      setSyncStatus('offline', OFFLINE_MSG);
+      if(sync.dirty) scheduleSyncRetry();
     } else {
       setSyncStatus('error', (err && err.message) || 'Erreur inconnue.');
       if(manual) showToast('Échec de la synchronisation : '+((err&&err.message)||'erreur inconnue'), true);
@@ -5843,7 +5878,7 @@ function backupRepoPath(date){
   return (slash===-1 ? '' : sync.path.slice(0, slash+1))+'sauvegardes/grand-livre-sauvegarde-'+stampTxt+'.json';
 }
 function ghCreateFile(path, text, message){
-  return fetch(contentsUrl(path), {
+  return ghFetch(contentsUrl(path), {
     method:'PUT',
     headers: ghHeaders({'Content-Type':'application/json'}),
     body: JSON.stringify({message:message, content:encodeB64(text), branch:sync.branch})
@@ -6692,7 +6727,7 @@ function updateOfflineBadge(){
 }
 window.addEventListener('offline', function(){
   updateOfflineBadge();
-  if(syncConfigured()) setSyncStatus('offline', "Hors ligne. Tes saisies partiront dès le retour du réseau.");
+  if(syncConfigured()) setSyncStatus('offline', OFFLINE_MSG);
 });
 window.addEventListener('online', function(){
   updateOfflineBadge();

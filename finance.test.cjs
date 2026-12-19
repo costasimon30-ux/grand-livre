@@ -802,3 +802,22 @@ test('shopping list: items sort themselves by aisle, are not doubled, and the ba
  assert.equal(c.clearDoneTodos(),1,'clearing done tasks leaves the basket alone');assert.equal(c.clearBasket(),1);assert.ok(c.tombs('todos')[tom.id]);
  assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
 });
+test('weak network: GitHub calls give up after a delay, the app goes offline, keeps the changes and retries by itself',async()=>{
+ const c=setup();const timers=[];c.setTimeout=(f,ms)=>{timers.push({f,ms});return timers.length;};c.clearTimeout=()=>{};
+ c.AbortController=AbortController;
+ // a request that never answers, until it is aborted
+ c.fetch=(url,o)=>new Promise((res,rej)=>{const stop=()=>{const e=new Error('aborted');e.name='AbortError';rej(e);};if(o.signal.aborted)stop();else o.signal.addEventListener('abort',stop);});
+ const p=c.ghFetch('https://api.github.com/x',{headers:{}});
+ const t=timers.find(x=>x.ms===25000);assert.ok(t,'25 s delay');t.f();
+ await assert.rejects(p,e=>e.offline===true&&/délai dépassé/.test(e.message));
+ timers.length=0;c.ghFetch('https://api.github.com/x',{method:'PUT',body:'x'.repeat(200000)}).catch(()=>{});
+ assert.equal(timers[0].ms,35000,'a bigger upload gets more time');
+ // a sync on that network: offline status, changes kept, a retry is planned
+ c.sync.token='fictif';c.sync.owner='compte-test';c.sync.repo='depot-test';c.sync.path='grand-livre.json';c.sync.branch='main';c.navigator.onLine=true;c.sync.dirty=true;
+ c.fetch=()=>Promise.reject(Object.assign(new Error('Réseau trop lent : délai dépassé.'),{offline:true}));
+ c.saveSyncSettings=()=>{};timers.length=0;
+ assert.equal(await c.syncNow(),false);
+ assert.equal(c.sync.status,'offline');assert.equal(c.sync.dirty,true,'changes still waiting');
+ assert.ok(timers.some(x=>x.ms===20000),'retry in 20 s');
+ c.scheduleSyncRetry();assert.ok(timers.some(x=>x.ms===40000),'then 40 s');
+});
