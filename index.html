@@ -406,6 +406,41 @@
   #loan-form textarea{width:100%;font:12px/1.5 var(--mono);}
   .loans-banner{border-left-color:var(--clay);}
   /* ce que je dois */
+  /* to do list */
+  .todo-add{padding:16px 18px;margin-bottom:14px;}
+  .todo-add-line{display:flex;gap:10px;}
+  .todo-add-line input{flex:1;min-width:0;min-height:48px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-sunken);color:var(--ink);font-size:16px;}
+  .todo-hint{margin:8px 0 6px;}
+  .todo-options{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);}
+  .check-row.todo-prio-row{margin:6px 0 18px;}
+  .todo-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 12px;}
+  .todo-views{display:flex;gap:8px;}
+  .todo-late{color:var(--clay);font-weight:700;}
+  .todo-group{padding:2px 18px 4px;margin-bottom:12px;overflow:hidden;}
+  .todo-group.is-late{border-left:3px solid var(--clay);}
+  .todo-group-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;width:100%;padding:14px 0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:11px var(--mono);text-transform:uppercase;letter-spacing:.12em;text-align:left;cursor:pointer;}
+  .todo-group.is-folded .todo-group-head{border-bottom:0;}
+  .todo-group-count{font:12px var(--mono);color:var(--ink-faint);}
+  .todo-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);}
+  .todo-row:last-child{border-bottom:0;}
+  .todo-check{width:26px;height:26px;border-radius:50%;border:2px solid var(--ink-faint);background:none;color:var(--on-action,#fff);display:grid;place-items:center;cursor:pointer;padding:0;}
+  .todo-row.is-prio .todo-check{border-color:var(--caramel);}
+  .todo-row.is-done .todo-check{background:var(--forest);border-color:var(--forest);color:var(--bg);}
+  .todo-check svg{width:15px;height:15px;stroke-width:3;}
+  .todo-main{display:flex;flex-direction:column;gap:3px;min-width:0;padding:4px 0;border:0;background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer;}
+  .todo-title{font-size:15px;font-weight:600;overflow-wrap:anywhere;}
+  .todo-row.is-done .todo-title{text-decoration:line-through;color:var(--ink-faint);font-weight:400;}
+  .todo-note{font-size:12px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .todo-meta{display:flex;flex-wrap:wrap;gap:6px;}
+  .todo-chip{font:10px var(--mono);letter-spacing:.04em;padding:2px 7px;border-radius:999px;background:var(--bg-sunken);color:var(--ink-soft);}
+  .todo-due.overdue{background:color-mix(in srgb,var(--clay) 22%,transparent);color:var(--clay);}
+  .todo-due.today{background:color-mix(in srgb,var(--forest) 22%,transparent);color:var(--forest);}
+  .todo-list-chip{color:var(--caramel);}
+  .todo-star{font-size:18px;color:var(--ink-faint);}
+  .todo-star.on{color:var(--caramel);}
+  .todo-edit{padding:12px 0;border-bottom:1px solid var(--line);}
+  .todo-done-foot{display:flex;justify-content:flex-end;padding:10px 0 8px;}
+  .todo-banner{border-left-color:var(--forest);}
   .owed-hero{padding:24px;margin-bottom:16px;}
   .owed-amount{font-size:40px;font-weight:800;line-height:1.1;margin-top:6px;}
   .owed-actions{display:flex;flex-wrap:wrap;gap:10px;}
@@ -766,6 +801,7 @@ var NAV = [
   {id:'accounts', label:'Comptes', icon:'wallet'},
   {id:'loans', label:'Crédits', icon:'bank'},
   {id:'owed', label:'Ce que je dois', icon:'heart'},
+  {id:'todos', label:'To do list', icon:'check'},
   {id:'pops', label:'Collection Pop', icon:'star'},
   {id:'settings', label:'Réglages', icon:'gear'}
 ];
@@ -809,11 +845,12 @@ var state = {
   recurring:[],
   pops:[],             /* collection de figurines Funko Pop, sans lien avec les comptes */
   debts:[],            /* ce que je dois à ma compagne : avances (debt) et remboursements (repay) */
+  todos:[],            /* la to do list : tâches, avec date, liste, priorité, répétition */
   loans:[],            /* crédits : échéancier importé ou calculé */
   budget:{targets:{}, updatedAt:0},
   /* Ce qui a été supprimé, et quand. Sans cette trace, une suppression faite
      sur un appareil serait ressuscitée par l'autre à la fusion suivante. */
-  tombstones:{accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}},
+  tombstones:{accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}, todos:{}},
   meta:{lastExportAt:null, snoozeUntil:null},
   loaded:false,
   storageAvailable:true,
@@ -836,6 +873,7 @@ var state = {
   funkodex:false,         /* compléter la recherche de Pop avec le catalogue FunkoDex téléchargé */
   funkodexInfo:null,      /* {version, count, fetchedAt, checkedAt, error} */
   popView:'grid',         /* Collection Pop : 'grid' | 'licence' | 'showcase' */
+  todoView:'date',        /* To do list : 'date' | 'list' */
   popOpen:{}              /* licences dépliées dans la vue par licence */
 };
 var armed = new Set();
@@ -857,7 +895,7 @@ var syncTimer = null;
 function now(){ return Date.now(); }
 function stamp(rec){ rec.updatedAt = now(); return rec; }
 function tombs(kind){
-  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}};
+  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}, todos:{}};
   if(!state.tombstones[kind]) state.tombstones[kind] = {};
   return state.tombstones[kind];
 }
@@ -967,7 +1005,7 @@ function validatePayload(input, checkReferences){
      sauvegarde ou dans la synchro, sont simplement ignorées */
   delete data.charges;
   if(object(data.tombstones)) delete data.tombstones.charges;
-  ['accounts','transactions','recurring','pops','debts','loans'].forEach(function(kind){
+  ['accounts','transactions','recurring','pops','debts','loans','todos'].forEach(function(kind){
     if(data[kind]===undefined && kind!=='accounts' && kind!=='transactions') data[kind]=[];
     if(!Array.isArray(data[kind])) fail('collection '+kind+' absente ou incorrecte.');
     var seen=new Set();
@@ -1005,6 +1043,10 @@ function validatePayload(input, checkReferences){
     if(l.deferrals!==undefined&&(!Array.isArray(l.deferrals)||l.deferrals.length>120||l.deferrals.some(function(x){ return !object(x)||!validDate(x.date)||!money(x.pay,true)||!money(x.fee,false)||x.fee<0; }))) fail('report de mensualité incorrect.');
     if(l.txRev!==undefined&&(!object(l.txRev)||Object.keys(l.txRev).some(function(k){ return !validDate(k)||!Number.isInteger(l.txRev[k])||l.txRev[k]<1; }))) fail('crédit incorrect.');
   });
+  data.todos.forEach(function(t){
+    if(!text(t.title)||!t.title.trim()||t.title.length>300||(t.note!==undefined&&(!text(t.note)||t.note.length>2000))||(t.list!==undefined&&(!text(t.list)||t.list.length>60))) fail('tâche incorrecte.');
+    if((t.due!==undefined&&!validDate(t.due))||(t.done!==undefined&&!validDate(t.done))||(t.prio!==undefined&&typeof t.prio!=='boolean')||(t.repeat!==undefined&&TODO_REPEATS.indexOf(t.repeat)===-1)) fail('tâche incorrecte.');
+  });
   data.debts.forEach(function(d){
     if(!['debt','repay'].includes(d.type)||!money(d.amount,true)||!validDate(d.date)||(d.label!==undefined&&!text(d.label))||(d.txId!==undefined&&!id(d.txId))) fail('ligne « ce que je dois » incorrecte.');
   });
@@ -1014,7 +1056,7 @@ function validatePayload(input, checkReferences){
   Object.keys(data.budget.targets).forEach(function(k){if(!money(data.budget.targets[k],false)||data.budget.targets[k]<0) fail('objectif incorrect.');});
   Object.keys(data.budget.ts).forEach(function(k){if(!timestamp(data.budget.ts[k])) fail('horodatage de budget incorrect.');});
   data.tombstones=data.tombstones||{};if(!object(data.tombstones)) fail('suppressions incorrectes.');
-  ['accounts','transactions','recurring','pops','debts','loans'].forEach(function(kind){
+  ['accounts','transactions','recurring','pops','debts','loans','todos'].forEach(function(kind){
     var tomb=data.tombstones[kind]||{};if(!object(tomb)) fail('suppressions incorrectes.');
     Object.keys(tomb).forEach(function(k){if(!id(k)||!timestamp(tomb[k])) fail('suppression incorrecte.');});data.tombstones[kind]=tomb;
   });
@@ -1058,13 +1100,15 @@ function normalizeState(){
   adoptRecords(state.pops);
   if(!Array.isArray(state.debts)) state.debts = [];
   adoptRecords(state.debts);
+  if(!Array.isArray(state.todos)) state.todos = [];
+  adoptRecords(state.todos);
   if(!Array.isArray(state.loans)) state.loans = [];
   adoptRecords(state.loans);
   if(!state.budget) state.budget = {targets:{}};
   if(!state.budget.targets) state.budget.targets = {};
   if(!state.budget.ts) state.budget.ts = {};
   if(!state.tombstones) state.tombstones = {};
-  ['accounts','transactions','recurring','pops','debts','loans'].forEach(function(k){
+  ['accounts','transactions','recurring','pops','debts','loans','todos'].forEach(function(k){
     if(!state.tombstones[k]) state.tombstones[k] = {};
   });
 }
@@ -1079,6 +1123,7 @@ function loadState(){
       state.recurring = parsed.recurring || [];
       state.pops = parsed.pops || [];
       state.debts = parsed.debts || [];
+      state.todos = parsed.todos || [];
       state.loans = parsed.loans || [];
       state.budget = parsed.budget || {targets:{}};
       state.tombstones = parsed.tombstones || null;
@@ -1097,7 +1142,7 @@ function dataPayload(){
   return {
     app:'grand-livre', formatVersion:4,
     accounts:state.accounts, transactions:state.transactions, recurring:state.recurring,
-    pops:state.pops, debts:state.debts, loans:state.loans, budget:state.budget, tombstones:state.tombstones
+    pops:state.pops, debts:state.debts, loans:state.loans, todos:state.todos, budget:state.budget, tombstones:state.tombstones
   };
 }
 function persist(opts){
@@ -2647,6 +2692,254 @@ function renderOwedPage(){
   if(form){ var f = document.getElementById('ow-amount'); if(f){ f.focus(); if(f.scrollIntoView) f.scrollIntoView({block:'center'}); } }
 }
 
+/* ---------- to do list ----------
+   Des tâches synchronisées comme le reste. Chacune peut avoir une date, une
+   liste, une priorité, une note et une répétition. Une tâche qui revient,
+   une fois cochée, laisse une copie dans « Faites » et repart à sa prochaine
+   date. Saisie rapide : « #liste » range la tâche, « ! » la rend prioritaire,
+   « aujourd'hui » ou « demain » lui donnent une date. */
+var TODO_REPEATS = ['day','week','month','year'];
+var TODO_REPEAT_LABELS = {day:'Chaque jour', week:'Chaque semaine', month:'Chaque mois', year:'Chaque année'};
+function cleanTodoText(v, max){ return String(v||'').replace(/\s+/g,' ').trim().slice(0, max); }
+/* « Appeler le garage demain #auto ! » → titre, date, liste, priorité */
+function parseTodoInput(raw, today){
+  today = today || todayStr();
+  var out = {title:'', list:'', due:'', prio:false};
+  var words = String(raw||'').split(/\s+/).filter(Boolean), keep = [];
+  words.forEach(function(w){
+    var n = normalizeSearch(w).replace(/[’']/g,'');
+    if(/^#[^#\s]+$/.test(w) && !out.list){ out.list = cleanTodoText(w.slice(1).replace(/[-_]/g,' '), 40); return; }
+    if(w==='!' || w==='!!'){ out.prio = true; return; }
+    if((n==='aujourdhui' || n==='auj') && !out.due){ out.due = today; return; }
+    if(n==='demain' && !out.due){ out.due = addDays(today, 1); return; }
+    keep.push(w);
+  });
+  out.title = cleanTodoText(keep.join(' '), 200);
+  return out;
+}
+function todoRecord(data, base){
+  var t = base || {};
+  t.title = cleanTodoText(data.title, 200);
+  var note = String(data.note||'').trim().slice(0, 1000), list = cleanTodoText(data.list, 40);
+  if(note) t.note = note; else delete t.note;
+  if(list) t.list = list; else delete t.list;
+  if(data.due && validDate(data.due)) t.due = data.due; else delete t.due;
+  if(data.prio) t.prio = true; else delete t.prio;
+  if(TODO_REPEATS.indexOf(data.repeat)!==-1 && t.due) t.repeat = data.repeat; else delete t.repeat;
+  return t;
+}
+function createTodo(data){
+  if(!cleanTodoText(data.title, 200)) return null;
+  var t = todoRecord(data, {id:genId(), createdAt:new Date().toISOString()});
+  stamp(t);
+  state.todos.push(t);
+  return persist() ? t : null;
+}
+function updateTodo(id, data){
+  var t = (state.todos||[]).find(function(x){ return x.id===id; });
+  if(!t || !cleanTodoText(data.title, 200)) return false;
+  todoRecord(data, t);
+  stamp(t);
+  return persist();
+}
+function deleteTodo(id){
+  if(!(state.todos||[]).some(function(x){ return x.id===id; })) return false;
+  markDeleted('todos', id);
+  state.todos = state.todos.filter(function(x){ return x.id!==id; });
+  return persist();
+}
+function addTodoPeriod(iso, repeat){
+  if(repeat==='day') return addDays(iso, 1);
+  if(repeat==='week') return addDays(iso, 7);
+  if(repeat==='month') return addMonths(iso, 1);
+  return addMonths(iso, 12);
+}
+/* La prochaine date d'une tâche qui revient : après la date prévue, et au
+   plus tôt demain si on la coche en retard (pas de rattrapage en série). */
+function nextTodoDue(due, repeat, today){
+  var d = addTodoPeriod(due, repeat), guard = 0;
+  while(d<=today && guard++<1000) d = addTodoPeriod(d, repeat);
+  return d;
+}
+function toggleTodo(id, today){
+  today = today || todayStr();
+  var t = (state.todos||[]).find(function(x){ return x.id===id; });
+  if(!t) return false;
+  if(!t.done && t.repeat && t.due){
+    var copy = {id:genId(), title:t.title, done:today, createdAt:new Date().toISOString()};
+    if(t.list) copy.list = t.list;
+    if(t.note) copy.note = t.note;
+    copy.due = t.due;
+    stamp(copy);
+    state.todos.push(copy);
+    t.due = nextTodoDue(t.due, t.repeat, today);
+  } else if(t.done){ delete t.done; }
+  else t.done = today;
+  stamp(t);
+  return persist();
+}
+function toggleTodoPrio(id){
+  var t = (state.todos||[]).find(function(x){ return x.id===id; });
+  if(!t) return false;
+  if(t.prio) delete t.prio; else t.prio = true;
+  stamp(t);
+  return persist();
+}
+function clearDoneTodos(){
+  var done = (state.todos||[]).filter(function(t){ return t.done; });
+  if(!done.length) return 0;
+  done.forEach(function(t){ markDeleted('todos', t.id); });
+  state.todos = state.todos.filter(function(t){ return !t.done; });
+  persist();
+  return done.length;
+}
+function todoLists(){
+  var seen = Object.create(null), out = [];
+  (state.todos||[]).forEach(function(t){ if(t.list && !seen[t.list.toLowerCase()]){ seen[t.list.toLowerCase()] = 1; out.push(t.list); } });
+  return out.sort(function(a,b){ return a.localeCompare(b,'fr'); });
+}
+function sortTodos(list){
+  return list.slice().sort(function(a,b){
+    return ((b.prio?1:0)-(a.prio?1:0)) || ((a.due||'9999')<(b.due||'9999')?-1:((a.due||'9999')>(b.due||'9999')?1:0)) ||
+      String(a.createdAt||'').localeCompare(String(b.createdAt||''));
+  });
+}
+var TODO_SECTIONS = [
+  {key:'overdue', label:'En retard'}, {key:'today', label:'Aujourd’hui'}, {key:'tomorrow', label:'Demain'},
+  {key:'week', label:'Dans les 7 jours'}, {key:'later', label:'Plus tard'}, {key:'none', label:'Sans date'}
+];
+function todoSectionKey(t, today){
+  if(!t.due) return 'none';
+  if(t.due<today) return 'overdue';
+  if(t.due===today) return 'today';
+  if(t.due===addDays(today,1)) return 'tomorrow';
+  if(t.due<=addDays(today,7)) return 'week';
+  return 'later';
+}
+function todoGroups(view, today){
+  today = today || todayStr();
+  var pending = (state.todos||[]).filter(function(t){ return !t.done; });
+  if(view==='list'){
+    var by = Object.create(null);
+    pending.forEach(function(t){ var k = t.list || ''; (by[k] = by[k] || []).push(t); });
+    return Object.keys(by).sort(function(a,b){ return !a ? 1 : (!b ? -1 : a.localeCompare(b,'fr')); })
+      .map(function(k){ return {key:'l:'+k, label:k || 'Sans liste', items:sortTodos(by[k])}; });
+  }
+  return TODO_SECTIONS.map(function(s){
+    return {key:'d:'+s.key, section:s.key, label:s.label, items:sortTodos(pending.filter(function(t){ return todoSectionKey(t, today)===s.key; }))};
+  }).filter(function(g){ return g.items.length; });
+}
+function todoCounts(today){
+  today = today || todayStr();
+  var c = {overdue:0, today:0, pending:0, done:0};
+  (state.todos||[]).forEach(function(t){
+    if(t.done){ c.done++; return; }
+    c.pending++;
+    if(t.due && t.due<today) c.overdue++; else if(t.due===today) c.today++;
+  });
+  return c;
+}
+function todoDueLabel(t, today){
+  if(!t.due) return '';
+  var k = todoSectionKey(t, today);
+  if(k==='today') return 'Aujourd’hui';
+  if(k==='tomorrow') return 'Demain';
+  var d = dtf({weekday:'short', day:'numeric', month:'short'}).format(new Date(t.due+'T00:00:00'));
+  return (k==='overdue' ? 'En retard · ' : '')+d;
+}
+function todoDashboardHTML(){
+  var c = todoCounts(), n = c.overdue + c.today;
+  if(!n) return '';
+  return '<div class="card unsorted-banner todo-banner"><div><strong>'+n+' tâche'+(n>1?'s':'')+' pour aujourd’hui'+(c.overdue ? ' (dont '+c.overdue+' en retard)' : '')+'</strong>'+
+    '<span class="faint small">'+c.pending+' tâche'+(c.pending>1?'s':'')+' à faire en tout.</span></div>'+
+    '<button class="btn btn-ghost btn-sm" data-act="nav" data-page="todos">Voir</button></div>';
+}
+function todoFieldsHTML(prefix, t){
+  t = t || {};
+  var lists = todoLists();
+  return '<div class="field-grid">'+
+      '<div class="field"><label for="'+prefix+'-due">Date</label><input id="'+prefix+'-due" type="date" name="due" value="'+escapeHtml(t.due||'')+'"></div>'+
+      '<div class="field"><label for="'+prefix+'-list">Liste</label><input id="'+prefix+'-list" name="list" maxlength="40" list="todo-lists" value="'+escapeHtml(t.list||'')+'" placeholder="Ex. Perso, Courses, Admin">'+
+        '<datalist id="todo-lists">'+lists.map(function(l){ return '<option value="'+escapeHtml(l)+'">'; }).join('')+'</datalist></div>'+
+    '</div>'+
+    '<div class="field-grid">'+
+      '<div class="field"><label for="'+prefix+'-repeat">Répétition</label><select id="'+prefix+'-repeat" name="repeat">'+
+        '<option value="">Une seule fois</option>'+TODO_REPEATS.map(function(r){ return '<option value="'+r+'"'+(t.repeat===r?' selected':'')+'>'+TODO_REPEAT_LABELS[r]+'</option>'; }).join('')+
+      '</select><span class="faint small">Il faut une date pour qu’elle revienne.</span></div>'+
+    '</div>'+
+    '<label class="check-row todo-prio-row"><input type="checkbox" name="prio"'+(t.prio?' checked':'')+'> ★ Prioritaire</label>'+
+    '<div class="field"><label for="'+prefix+'-note">Note</label><textarea id="'+prefix+'-note" name="note" rows="2" maxlength="1000" placeholder="Détails, lien, numéro…">'+escapeHtml(t.note||'')+'</textarea></div>';
+}
+function todoRowHTML(t, today, showList){
+  var key = 'todo:'+t.id;
+  if(state.todoEdit===t.id){
+    return '<form class="todo-edit" id="todo-edit-form" data-id="'+t.id+'">'+
+      '<div class="field"><label for="te-title">Tâche</label><input id="te-title" name="title" maxlength="200" required value="'+escapeHtml(t.title)+'"></div>'+
+      todoFieldsHTML('te', t)+
+      '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Enregistrer</button><button type="button" class="btn btn-ghost btn-sm" data-act="todo-edit-cancel">Annuler</button></div>'+
+    '</form>';
+  }
+  var sec = t.done ? '' : todoSectionKey(t, today), meta = [];
+  if(t.done) meta.push('<span class="todo-chip">Faite le '+fmtDate(t.done)+'</span>');
+  else if(t.due) meta.push('<span class="todo-chip todo-due '+sec+'">'+escapeHtml(todoDueLabel(t, today))+'</span>');
+  if(t.repeat && !t.done) meta.push('<span class="todo-chip">↻ '+TODO_REPEAT_LABELS[t.repeat].toLowerCase()+'</span>');
+  if(t.list && showList) meta.push('<span class="todo-chip todo-list-chip">#'+escapeHtml(t.list)+'</span>');
+  return '<div class="todo-row'+(t.done?' is-done':'')+(t.prio && !t.done?' is-prio':'')+'">'+
+    '<button class="todo-check" data-act="todo-toggle" data-id="'+t.id+'" aria-label="'+(t.done?'Remettre à faire':'Marquer comme faite')+'" aria-pressed="'+(!!t.done)+'">'+(t.done?icon('check'):'')+'</button>'+
+    '<button class="todo-main" data-act="todo-edit" data-id="'+t.id+'">'+
+      '<span class="todo-title">'+escapeHtml(t.title)+'</span>'+
+      (t.note ? '<span class="todo-note">'+escapeHtml(t.note.split('\n')[0])+'</span>' : '')+
+      (meta.length ? '<span class="todo-meta">'+meta.join('')+'</span>' : '')+
+    '</button>'+
+    (t.done ? '' : '<button class="icon-btn todo-star'+(t.prio?' on':'')+'" data-act="todo-prio" data-id="'+t.id+'" aria-label="'+(t.prio?'Retirer la priorité':'Rendre prioritaire')+'" aria-pressed="'+(!!t.prio)+'">'+(t.prio?'★':'☆')+'</button>')+
+    '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="todo-del" data-id="'+t.id+'" aria-label="Supprimer la tâche">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
+  '</div>';
+}
+function renderTodosPage(){
+  var c = document.getElementById('content');
+  var today = todayStr(), view = state.todoView==='list' ? 'list' : 'date', counts = todoCounts(today);
+  var fold = state.todoFold || (state.todoFold = {});
+  var html = '<div class="page-head"><div><p class="muted">Tes tâches, par date ou par liste. Coche ce qui est fait.</p></div></div>';
+  html += '<form class="card todo-add" id="todo-add-form">'+
+    '<div class="todo-add-line"><input id="todo-title" name="title" maxlength="200" autocomplete="off" placeholder="Nouvelle tâche…" aria-label="Nouvelle tâche">'+
+    '<button type="submit" class="btn btn-primary">Ajouter</button></div>'+
+    '<p class="faint small todo-hint">Astuce : « #courses » la range dans une liste, « ! » la rend prioritaire, « demain » lui donne une date.</p>'+
+    '<button type="button" class="btn btn-ghost btn-sm" data-act="todo-options" aria-expanded="'+(!!state.todoOptions)+'">'+(state.todoOptions ? 'Moins d’options' : 'Plus d’options')+'</button>'+
+    (state.todoOptions ? '<div class="todo-options">'+todoFieldsHTML('ta')+'</div>' : '')+
+  '</form>';
+  html += '<div class="todo-toolbar"><div class="todo-views" role="group" aria-label="Affichage">'+
+    [['date','Par date'],['list','Par liste']].map(function(o){ var on = view===o[0];
+      return '<button class="btn btn-sm '+(on?'btn-primary':'btn-ghost')+'" data-act="todo-view" data-view="'+o[0]+'"'+(on?' aria-current="true"':'')+'>'+o[1]+'</button>'; }).join('')+'</div>'+
+    '<span class="faint small">'+counts.pending+' à faire'+(counts.overdue ? ' · <span class="todo-late">'+counts.overdue+' en retard</span>' : '')+'</span></div>';
+  var groups = todoGroups(view, today);
+  if(!groups.length) html += '<div class="card card-pad empty">'+(counts.done ? 'Tout est fait 🎉' : 'Aucune tâche. Écris-en une ci-dessus.')+'</div>';
+  groups.forEach(function(g){
+    var folded = !!fold[g.key];
+    html += '<div class="card todo-group'+(folded?' is-folded':'')+(g.section==='overdue'?' is-late':'')+'">'+
+      '<button class="todo-group-head" data-act="todo-fold" data-key="'+escapeHtml(g.key)+'" aria-expanded="'+(!folded)+'">'+
+        '<span class="todo-group-name">'+escapeHtml(g.label)+'</span><span class="todo-group-count">'+g.items.length+'</span>'+
+        '<span class="rec-group-chev" aria-hidden="true">'+(folded?'▸':'▾')+'</span></button>'+
+      (folded ? '' : g.items.map(function(t){ return todoRowHTML(t, today, view==='date'); }).join(''))+
+    '</div>';
+  });
+  var done = (state.todos||[]).filter(function(t){ return t.done; }).sort(function(a,b){ return a.done<b.done?1:(a.done>b.done?-1:(b.updatedAt||0)-(a.updatedAt||0)); });
+  if(done.length){
+    var open = !!state.todoDoneOpen, ck = 'todo-clear';
+    html += '<div class="card todo-group todo-done'+(open?'':' is-folded')+'">'+
+      '<button class="todo-group-head" data-act="todo-done-toggle" aria-expanded="'+open+'"><span class="todo-group-name">Faites</span><span class="todo-group-count">'+done.length+'</span>'+
+        '<span class="rec-group-chev" aria-hidden="true">'+(open?'▾':'▸')+'</span></button>'+
+      (open ? done.map(function(t){ return todoRowHTML(t, today, true); }).join('')+
+        '<div class="todo-done-foot"><button class="btn btn-ghost btn-sm'+(armed.has(ck)?' danger-armed':'')+'" data-act="todo-clear">'+(armed.has(ck)?'Confirmer : vider '+done.length+' tâche'+(done.length>1?'s':''):'Vider les tâches faites')+'</button></div>' : '')+
+    '</div>';
+  }
+  c.innerHTML = html;
+  if(state.todoEdit){ var et = document.getElementById('te-title'); if(et){ et.focus(); if(et.scrollIntoView) et.scrollIntoView({block:'center'}); } }
+}
+function readTodoForm(form){
+  var fd = new FormData(form);
+  return {title:fd.get('title'), due:String(fd.get('due')||''), list:fd.get('list'), repeat:String(fd.get('repeat')||''), prio:fd.get('prio')==='on', note:fd.get('note')};
+}
+
 /* ---------- abonnements détectés ----------
    Les dépenses qui reviennent chaque mois chez le même commerçant pour le même
    montant (à 3 % ou 50 centimes près) et ne sont pas encore une récurrence.
@@ -2808,10 +3101,11 @@ var QUICK_ADD = {
   accounts:['new-account','Nouveau compte'],
   pops:['new-pop','Nouvelle Pop'],
   owed:['owed-add','Ajouter une avance'],
+  todos:['todo-focus','Nouvelle tâche'],
   loans:['loan-new','Nouveau crédit']
 };
 function pageTitle(p){
-  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', loans:'Crédits', owed:'Ce que je dois', pops:'Collection Pop', settings:'Réglages'}[p];
+  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', loans:'Crédits', owed:'Ce que je dois', todos:'To do list', pops:'Collection Pop', settings:'Réglages'}[p];
 }
 /* ---------- menu burger ---------- */
 function menuOpen(){ return !document.getElementById('nav-menu').hidden; }
@@ -2877,6 +3171,7 @@ function renderPageShell(){
   else if(state.page==='recurring') renderRecurringPage();
   else if(state.page==='loans') renderLoansPage();
   else if(state.page==='owed') renderOwedPage();
+  else if(state.page==='todos') renderTodosPage();
   else if(state.page==='pops') renderPopsPage();
   else if(state.page==='settings') renderSettingsPage();
 }
@@ -2938,6 +3233,7 @@ function renderDashboard(){
   html += inboxWaitingBannerHTML();
   html += unsortedBannerHTML(false);
   html += paydayBannerHTML();
+  html += todoDashboardHTML();
   html += owedDashboardHTML();
   html += loansDashboardHTML();
   html += subscriptionsBannerHTML();
@@ -4827,7 +5123,7 @@ function renderSettingsPage(){
     '</div>'+
     '<div class="card card-pad settings-section danger-zone">'+
       '<h3>Repartir de zéro</h3>'+
-      '<p class="lead">Efface tes finances sur tous tes appareils : comptes, transactions, récurrences, crédits, ce que je dois et budget. La collection Pop et les réglages restent. Une sauvegarde complète est faite juste avant.</p>'+
+      '<p class="lead">Efface tes finances sur tous tes appareils : comptes, transactions, récurrences, crédits, ce que je dois et budget. La collection Pop, la to do list et les réglages restent. Une sauvegarde complète est faite juste avant.</p>'+
       '<button class="btn btn-danger" data-act="reset-open">Tout remettre à zéro…</button>'+
     '</div>'+
     '<div class="card card-pad settings-section">'+
@@ -4992,11 +5288,12 @@ function mergeRemoteIntoState(remote){
   var po=mergeCollection(state.pops,tombs('pops'),remote.pops,rTomb.pops);
   var de=mergeCollection(state.debts||[],tombs('debts'),remote.debts,rTomb.debts);
   var lo=mergeCollection(state.loans||[],tombs('loans'),remote.loans,rTomb.loans);
-  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,pops:po.records,debts:de.records,loans:lo.records,
-    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,pops:po.tombstones,debts:de.tombstones,loans:lo.tombstones},budget:mergeBudget(state.budget,remote.budget)});
+  var td=mergeCollection(state.todos||[],tombs('todos'),remote.todos,rTomb.todos);
+  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,pops:po.records,debts:de.records,loans:lo.records,todos:td.records,
+    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,pops:po.tombstones,debts:de.tombstones,loans:lo.tombstones,todos:td.tombstones},budget:mergeBudget(state.budget,remote.budget)});
   merged=validatePayload(merged,true);
   state.accounts=merged.accounts;state.transactions=merged.transactions.sort(function(x,y){return x.date<y.date?1:(x.date>y.date?-1:0);});
-  state.recurring=merged.recurring;state.pops=merged.pops;state.debts=merged.debts;state.loans=merged.loans;state.tombstones=merged.tombstones;state.budget=merged.budget;
+  state.recurring=merged.recurring;state.pops=merged.pops;state.debts=merged.debts;state.loans=merged.loans;state.todos=merged.todos;state.tombstones=merged.tombstones;state.budget=merged.budget;
 }
 
 /* Empreinte stable d'un jeu de données : sert à savoir si la fusion a changé
@@ -5018,6 +5315,7 @@ function signature(payload){
     collSig(payload.pops, tb.pops),
     collSig(payload.debts, tb.debts),
     collSig(payload.loans, tb.loans),
+    collSig(payload.todos, tb.todos),
     bts, btar
   ].join('||');
 }
@@ -5079,6 +5377,7 @@ function loadUiPrefs(){
       if(typeof u.reportSeen==='string') state.reportSeen = u.reportSeen;
       state.funkodex = u.funkodex===true;
       if(['grid','licence','showcase'].indexOf(u.popView)!==-1) state.popView = u.popView;
+      if(u.todoView==='list' || u.todoView==='date') state.todoView = u.todoView;
       if(u.popOpen && typeof u.popOpen==='object') state.popOpen = u.popOpen;
       if(u.funkodexInfo && typeof u.funkodexInfo==='object') state.funkodexInfo = u.funkodexInfo;
       if(Array.isArray(u.subsIgnored)) state.subsIgnored = u.subsIgnored.filter(function(k){ return typeof k==='string'; }).slice(0,200);
@@ -5134,7 +5433,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, popOpen:state.popOpen})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, todoView:state.todoView, popOpen:state.popOpen})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -5623,6 +5922,7 @@ function importDataFromFile(file){
         recurring: Array.isArray(data.recurring) ? data.recurring : [],
         pops: Array.isArray(data.pops) ? data.pops : [],
         debts: Array.isArray(data.debts) ? data.debts : [],
+        todos: Array.isArray(data.todos) ? data.todos : [],
         loans: Array.isArray(data.loans) ? data.loans : [],
         budget: (data.budget && typeof data.budget==='object') ? data.budget : {targets:{}},
         tombstones: (data.tombstones && typeof data.tombstones==='object') ? data.tombstones : null
@@ -5649,7 +5949,7 @@ function applyPendingImport(){
      qui existait ici sans figurer dans le fichier — sans quoi la synchro
      rapatrierait depuis GitHub les lignes que l'import voulait justement
      remplacer. */
-  ['accounts','transactions','recurring','pops','debts','loans'].forEach(function(kind){
+  ['accounts','transactions','recurring','pops','debts','loans','todos'].forEach(function(kind){
     var importedIds = {};
     pendingImport[kind].forEach(function(r){ r.updatedAt = t; if(r.id) importedIds[r.id] = 1; });
     var graveyard = tombs(kind);
@@ -5667,6 +5967,7 @@ function applyPendingImport(){
   state.recurring = pendingImport.recurring;
   state.pops = pendingImport.pops;
   state.debts = pendingImport.debts || [];
+  state.todos = pendingImport.todos || [];
   state.loans = pendingImport.loans || [];
   var previousCategories=Object.keys(state.budget.targets||{}).concat(Object.keys(state.budget.ts||{}));
   state.budget = pendingImport.budget;
@@ -5928,6 +6229,24 @@ function handleAction(btn, act){
     if(armed.has(lkey)){ armed.delete(lkey); if(deleteLoan(ldid)) showToast('Crédit supprimé. Les mensualités déjà enregistrées restent dans tes transactions.'); renderLoansPage(); }
     else { armed.add(lkey); renderLoansPage(); setTimeout(function(){ if(armed.has(lkey)){ armed.delete(lkey); if(state.page==='loans') renderLoansPage(); } }, 4000); }
   }
+  else if(act==='todo-focus'){ if(state.page!=='todos') navigateTo('todos'); var tt = document.getElementById('todo-title'); if(tt){ tt.focus(); if(tt.scrollIntoView) tt.scrollIntoView({block:'center'}); } }
+  else if(act==='todo-toggle'){ var tid = btn.getAttribute('data-id'), wasDone = ((state.todos||[]).find(function(x){ return x.id===tid; })||{}).done; if(toggleTodo(tid) && !wasDone) showToast('Tâche faite ✓'); renderTodosPage(); }
+  else if(act==='todo-prio'){ toggleTodoPrio(btn.getAttribute('data-id')); renderTodosPage(); }
+  else if(act==='todo-edit'){ state.todoEdit = btn.getAttribute('data-id'); renderTodosPage(); }
+  else if(act==='todo-edit-cancel'){ state.todoEdit = null; renderTodosPage(); }
+  else if(act==='todo-options'){ state.todoOptions = !state.todoOptions; var keepTitle = (document.getElementById('todo-title')||{}).value||''; renderTodosPage(); var nt = document.getElementById('todo-title'); if(nt){ nt.value = keepTitle; } }
+  else if(act==='todo-view'){ state.todoView = btn.getAttribute('data-view')==='list' ? 'list' : 'date'; saveUiPrefs(); renderTodosPage(); }
+  else if(act==='todo-fold'){ var tk = btn.getAttribute('data-key'); state.todoFold = state.todoFold||{}; if(state.todoFold[tk]) delete state.todoFold[tk]; else state.todoFold[tk] = 1; renderTodosPage(); }
+  else if(act==='todo-done-toggle'){ state.todoDoneOpen = !state.todoDoneOpen; renderTodosPage(); }
+  else if(act==='todo-del'){
+    var tdid = btn.getAttribute('data-id'), tdkey = 'todo:'+tdid;
+    if(armed.has(tdkey)){ armed.delete(tdkey); if(deleteTodo(tdid)) showToast('Tâche supprimée.'); renderTodosPage(); }
+    else { armed.add(tdkey); renderTodosPage(); setTimeout(function(){ if(armed.has(tdkey)){ armed.delete(tdkey); if(state.page==='todos') renderTodosPage(); } }, 4000); }
+  }
+  else if(act==='todo-clear'){
+    if(armed.has('todo-clear')){ armed.delete('todo-clear'); var nc = clearDoneTodos(); if(nc) showToast(nc+' tâche'+(nc>1?'s':'')+' retirée'+(nc>1?'s':'')+'.'); renderTodosPage(); }
+    else { armed.add('todo-clear'); renderTodosPage(); setTimeout(function(){ if(armed.has('todo-clear')){ armed.delete('todo-clear'); if(state.page==='todos') renderTodosPage(); } }, 4000); }
+  }
   else if(act==='owed-add'){ if(state.page!=='owed') navigateTo('owed'); state.owedForm = 'debt'; renderOwedPage(); }
   else if(act==='owed-repay'){ state.owedForm = 'repay'; renderOwedPage(); }
   else if(act==='owed-cancel'){ state.owedForm = null; renderOwedPage(); }
@@ -6115,6 +6434,24 @@ document.addEventListener('submit', function(e){
     state.loanDefer = null;
     if(dd) showToast('Mensualité du '+fmtDate(dd)+' reportée'+(fee>0 ? ', frais de '+fmtMoney(fee)+' notés' : '')+'.');
     renderLoansPage();
+    return;
+  }
+  if(form.id==='todo-add-form'){
+    e.preventDefault();
+    var tf = readTodoForm(form), quick = parseTodoInput(tf.title);
+    var data = {title:quick.title, list:cleanTodoText(tf.list,40) || quick.list, due:tf.due || quick.due, prio:tf.prio || quick.prio, repeat:tf.repeat, note:tf.note};
+    if(!data.title){ showToast('Écris d’abord la tâche.', true); return; }
+    if(data.repeat && !data.due) data.due = todayStr();
+    if(createTodo(data)){ state.todoOptions = false; renderTodosPage(); var again = document.getElementById('todo-title'); if(again) again.focus(); }
+    return;
+  }
+  if(form.id==='todo-edit-form'){
+    e.preventDefault();
+    var ef = readTodoForm(form);
+    if(!cleanTodoText(ef.title,200)){ showToast('La tâche a besoin d’un titre.', true); return; }
+    if(ef.repeat && !ef.due) ef.due = todayStr();
+    if(updateTodo(form.getAttribute('data-id'), ef)){ state.todoEdit = null; showToast('Tâche modifiée.'); }
+    renderTodosPage();
     return;
   }
   if(form.id==='owed-form'){
