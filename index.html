@@ -441,6 +441,14 @@
   .todo-edit{padding:12px 0;border-bottom:1px solid var(--line);}
   .todo-done-foot{display:flex;justify-content:flex-end;padding:10px 0 8px;}
   .todo-banner{border-left-color:var(--forest);}
+  .dup-card{padding:18px 20px;margin-bottom:14px;border-left:3px solid var(--caramel);}
+  .dup-card h3{margin:0 0 4px;}
+  .dup-pair{padding:10px 0;border-top:1px solid var(--line);}
+  .dup-line{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:4px 0;}
+  .dup-tag{font:9px var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:2px 6px;border:1px solid var(--line);border-radius:4px;color:var(--ink-soft);white-space:nowrap;}
+  .dup-what{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;}
+  .dup-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+  .dup-banner{border-left-color:var(--caramel);}
   .shop-basket .todo-group-head{cursor:default;}
   .shop-offline{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--bg-sunken);color:var(--ink-soft);}
   .todo-views{flex-wrap:wrap;}
@@ -868,6 +876,7 @@ var state = {
   theme:'dark',
   recGroupBy:'category',  /* 'category' | 'account' — préférence d'affichage, propre à l'appareil */
   subsIgnored:[],         /* abonnements détectés que tu as choisi d'ignorer (sur cet appareil) */
+  dupIgnored:[],          /* paires « pas un doublon » Apple Pay / saisie (sur cet appareil) */
   payDay:0,               /* jour de paie (1-31), 0 = deviné d'après tes salaires saisis */
   payDismissed:'',        /* rappel « jour de paie » déjà écarté pour cette paie */
   txPreset:null,          /* pré-remplissage ponctuel du formulaire de transaction */
@@ -2059,6 +2068,10 @@ function siriSummary(today){
   if(owedBalance()>0) parts.push('Tu dois '+speakMoney(owedBalance())+' à '+OWED_NAME+'.');
   var unsorted = unsortedCount();
   if(unsorted) parts.push(unsorted+' dépense'+(unsorted>1?'s':'')+' à classer.');
+  var tc = todoCounts(today), due = tc.today+tc.overdue;
+  if(due) parts.push(due+' tâche'+(due>1?'s':'')+' pour aujourd’hui'+(tc.overdue ? ', dont '+tc.overdue+' en retard' : '')+'.');
+  if(tc.shop) parts.push(tc.shop+' article'+(tc.shop>1?'s':'')+' sur la liste de courses.');
+  data.taches = due; data.courses = tc.shop;
   data.phrase = parts.join(' ');
   return data;
 }
@@ -2067,7 +2080,7 @@ function siriSettingsHTML(){
   var url = ready ? GH_API+'/repos/'+sync.owner+'/'+sync.repo+'/contents/'+siriPath() : '';
   return '<div class="card card-pad settings-section">'+
     '<h3>Siri</h3>'+
-    '<p class="lead">« Dis Siri, combien il me reste ? » À chaque synchronisation, l’app dépose un court résumé dans ton dépôt privé (reste à vivre, solde, Pluxee du jour). Un raccourci le lit à voix haute. Le guide est dans docs/raccourci-siri.md.</p>'+
+    '<p class="lead">« Dis Siri, combien il me reste ? » À chaque synchronisation, l’app dépose un court résumé dans ton dépôt privé (reste à vivre, solde, Pluxee du jour, tâches du jour, courses). Un raccourci le lit à voix haute. Le guide est dans docs/raccourci-siri.md.</p>'+
     '<label class="check-row"><input type="checkbox" id="siri-on"'+(sync.siri!==false?' checked':'')+(ready?'':' disabled')+'> Préparer le résumé pour Siri</label>'+
     (ready ? '<p class="faint small" style="margin:4px 0 0;">Adresse à coller dans le raccourci :<br><code class="siri-url">'+escapeHtml(url)+'</code></p>'+
       '<p class="faint small" style="margin:8px 0 0;">'+(sync.siriAt ? 'Dernier résumé envoyé : '+escapeHtml(fullTime(sync.siriAt))+'.' : 'Aucun résumé envoyé pour l’instant : il partira à la prochaine synchronisation.')+'</p>'+
@@ -2497,6 +2510,7 @@ function loanDeferHTML(loan, s2, acc){
   }).join('')+'</ul>';
   if(s2.fees>0 && mine.length>1) html += '<p class="faint small" style="margin:6px 0 0;">Frais de report : '+fmtMoney(s2.fees)+(s2.feesLeft>0 ? ' (dont '+fmtMoney(s2.feesLeft)+' à venir, compté dans le reste à payer)' : '')+'.</p>';
   if(!row) return html;
+  html += '<button class="btn btn-ghost btn-sm" style="margin-top:10px;margin-right:8px;" data-act="loan-calendar" data-id="'+loan.id+'">📅 Rappels dans le Calendrier</button>';
   if(state.loanDefer!==loan.id) return html+'<button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-act="loan-defer-open" data-id="'+loan.id+'">'+(mine.some(function(d){ return d.date>todayStr(); }) ? 'Reporter aussi la mensualité du ' : 'J’ai reporté la mensualité du ')+fmtDate(row[0])+'</button>';
   return html+'<form class="loan-defer-form" id="loan-defer-form" data-id="'+loan.id+'">'+
     '<p style="margin:0 0 8px;"><strong>Reporter la mensualité du '+fmtDate(row[0])+' ('+fmtMoney(row[1])+')</strong></p>'+
@@ -2880,7 +2894,8 @@ function todoRowHTML(t, today, showList, shop){
     return '<form class="todo-edit" id="todo-edit-form" data-id="'+t.id+'">'+
       '<div class="field"><label for="te-title">Tâche</label><input id="te-title" name="title" maxlength="200" required value="'+escapeHtml(t.title)+'"></div>'+
       todoFieldsHTML('te', t)+
-      '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Enregistrer</button><button type="button" class="btn btn-ghost btn-sm" data-act="todo-edit-cancel">Annuler</button></div>'+
+      '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Enregistrer</button><button type="button" class="btn btn-ghost btn-sm" data-act="todo-edit-cancel">Annuler</button>'+
+        (t.due && !t.done ? '<button type="button" class="btn btn-ghost btn-sm" data-act="todo-calendar" data-id="'+t.id+'">📅 Rappel dans le Calendrier</button>' : '')+'</div>'+
     '</form>';
   }
   var sec = t.done ? '' : todoSectionKey(t, today), meta = [];
@@ -3028,6 +3043,116 @@ function renderTodosPage(){
 function readTodoForm(form){
   var fd = new FormData(form);
   return {title:fd.get('title'), due:String(fd.get('due')||''), list:fd.get('list'), repeat:String(fd.get('repeat')||''), prio:fd.get('prio')==='on', note:fd.get('note')};
+}
+
+/* ---------- rappels dans le Calendrier ----------
+   Un fichier .ics standard : l'iPhone propose de l'ajouter au Calendrier, qui
+   envoie lui-même la notification. Rien ne passe par un serveur. */
+function icsEscape(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n'); }
+function icsFold(line){
+  var out = [];
+  while(line.length>72){ out.push(line.slice(0,72)); line = ' '+line.slice(72); }
+  out.push(line);
+  return out.join('\r\n');
+}
+var ICS_FREQ = {day:'DAILY', week:'WEEKLY', month:'MONTHLY', year:'YEARLY'};
+/* ev : {uid, title, date 'AAAA-MM-JJ', time 'HH:MM', minutes, note, repeat, count, alarm (ex. '-P1D')} */
+function buildIcs(ev){
+  var d = ev.date.replace(/-/g,''), hm = (ev.time||'09:00').split(':').map(Number);
+  var endMin = hm[0]*60+hm[1]+(ev.minutes||15), endH = Math.min(23, Math.floor(endMin/60)), endM = endH===23 && endMin>=1440 ? 59 : endMin%60;
+  var stamp = new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  var lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Grand Livre//FR','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT',
+    'UID:'+ev.uid+'@grand-livre','DTSTAMP:'+stamp,
+    'DTSTART:'+d+'T'+pad2(hm[0])+pad2(hm[1])+'00','DTEND:'+d+'T'+pad2(endH)+pad2(endM)+'00',
+    'SUMMARY:'+icsEscape(ev.title)];
+  if(ev.note) lines.push('DESCRIPTION:'+icsEscape(ev.note));
+  if(ev.repeat && ICS_FREQ[ev.repeat]) lines.push('RRULE:FREQ='+ICS_FREQ[ev.repeat]+(ev.count>1 ? ';COUNT='+ev.count : ''));
+  lines.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(ev.title),'TRIGGER:'+(ev.alarm||'-PT0M'),'END:VALARM','END:VEVENT','END:VCALENDAR');
+  return lines.map(icsFold).join('\r\n')+'\r\n';
+}
+function todoIcs(t){
+  return buildIcs({uid:'todo-'+t.id, title:t.title, date:t.due, time:'09:00', note:(t.note ? t.note+'\n\n' : '')+'Rappel créé depuis Grand Livre.', repeat:t.repeat});
+}
+/* Rappel la veille de chaque prélèvement restant du crédit. */
+function loanIcs(loan, today){
+  today = today || todayStr();
+  var dues = (loan.schedule||[]).filter(function(r){ return r[0]>today && r[1]>0; });
+  if(!dues.length) return null;
+  return buildIcs({uid:'loan-'+loan.id, title:'Prélèvement '+loan.name, date:dues[0][0], time:'09:00', repeat:'month', count:dues.length,
+    alarm:'-P1D', note:'Mensualité de '+fmtMoney(dues[0][1])+'. '+dues.length+' prélèvement'+(dues.length>1?'s':'')+' restant'+(dues.length>1?'s':'')+'. Rappel créé depuis Grand Livre.'});
+}
+function openIcs(name, text){
+  var blob = new Blob([text], {type:'text/calendar;charset=utf-8'}), url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  /* sur iPhone, ouvrir le fichier montre directement « Ajouter au calendrier » */
+  var ios = /iPad|iPhone|iPod/.test(navigator.userAgent||'') || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+  if(!ios) a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+}
+
+/* ---------- doublons Apple Pay ----------
+   Une dépense saisie à la main qui ressemble à un paiement Apple Pay arrivé
+   tout seul : même montant au centime, à un jour près. On propose d'en garder
+   une seule ; « pas un doublon » est retenu sur cet appareil. */
+function dupKey(a, b){ return a.id<b.id ? a.id+'|'+b.id : b.id+'|'+a.id; }
+function applePayDuplicates(){
+  var ignored = state.dupIgnored || [], used = Object.create(null), out = [];
+  var manual = state.transactions.filter(function(t){ return t.type==='expense' && !isApplePay(t) && !t.recurringId && !t.loanId; });
+  state.transactions.forEach(function(ap){
+    if(!isApplePay(ap) || ap.type!=='expense' || used[ap.id]) return;
+    var m = manual.find(function(t){
+      return !used[t.id] && cents(t.amount)===cents(ap.amount) && Math.abs(dayDiff(t.date, ap.date))<=1 && ignored.indexOf(dupKey(ap, t))===-1;
+    });
+    if(m){ used[ap.id] = used[m.id] = 1; out.push({ap:ap, manual:m}); }
+  });
+  return out;
+}
+/* keep : 'ap' (on garde le paiement Apple Pay, avec ta catégorie et ta note),
+   'manual' (on garde ta saisie) ou 'both' (ce n'est pas un doublon). */
+function resolveDuplicate(apId, manualId, keep){
+  var ap = state.transactions.find(function(t){ return t.id===apId; }), m = state.transactions.find(function(t){ return t.id===manualId; });
+  if(!ap || !m) return false;
+  if(keep==='both'){
+    state.dupIgnored = (state.dupIgnored||[]).concat([dupKey(ap, m)]).slice(-200);
+    saveUiPrefs();
+    return true;
+  }
+  var drop = keep==='ap' ? m : ap;
+  if(keep==='ap'){
+    if(isUnsorted(ap) && !isUnsorted(m)) ap.category = m.category;
+    if(m.note && merchantKey(m.note)!==merchantKey(ap.merchant||'')) ap.note = m.note;
+    stamp(ap);
+  }
+  markDeleted('transactions', drop.id);
+  state.transactions = state.transactions.filter(function(t){ return t.id!==drop.id; });
+  return persist();
+}
+function dupTxLine(t, label){
+  return '<div class="dup-line"><span class="dup-tag">'+label+'</span>'+
+    '<span class="dup-what">'+escapeHtml(t.note || t.merchant || t.category)+'<span class="faint small">'+fmtDate(t.date)+' · '+escapeHtml(accountName(t.accountId))+' · '+escapeHtml(t.category)+'</span></span>'+
+    '<span class="amt mono neg">−'+fmtMoney(t.amount)+'</span></div>';
+}
+function duplicatesPanelHTML(){
+  var pairs = applePayDuplicates();
+  if(!pairs.length) return '';
+  return '<div class="card dup-card"><h3>'+pairs.length+' doublon'+(pairs.length>1?'s':'')+' possible'+(pairs.length>1?'s':'')+'</h3>'+
+    '<p class="faint small" style="margin:0 0 10px;">Une dépense saisie à la main ressemble à un paiement Apple Pay arrivé tout seul (même montant, à un jour près).</p>'+
+    pairs.map(function(p){
+      var ids = 'data-ap="'+p.ap.id+'" data-manual="'+p.manual.id+'"';
+      return '<div class="dup-pair">'+dupTxLine(p.ap,'Apple Pay')+dupTxLine(p.manual,'À la main')+
+        '<div class="dup-actions"><button class="btn btn-primary btn-sm" data-act="dup-keep" data-keep="ap" '+ids+'>Garder Apple Pay</button>'+
+        '<button class="btn btn-ghost btn-sm" data-act="dup-keep" data-keep="manual" '+ids+'>Garder la mienne</button>'+
+        '<button class="btn btn-ghost btn-sm" data-act="dup-keep" data-keep="both" '+ids+'>Pas un doublon</button></div></div>';
+    }).join('')+'</div>';
+}
+function duplicatesBannerHTML(){
+  var n = applePayDuplicates().length;
+  if(!n) return '';
+  return '<div class="card unsorted-banner dup-banner"><div><strong>'+n+' doublon'+(n>1?'s':'')+' Apple Pay possible'+(n>1?'s':'')+'</strong>'+
+    '<span class="faint small">Une dépense saisie à la main ressemble à un paiement arrivé tout seul.</span></div>'+
+    '<button class="btn btn-primary btn-sm" data-act="nav" data-page="transactions">Vérifier</button></div>';
 }
 
 /* ---------- abonnements détectés ----------
@@ -3322,6 +3447,7 @@ function renderDashboard(){
 
   html += inboxWaitingBannerHTML();
   html += unsortedBannerHTML(false);
+  html += duplicatesBannerHTML();
   html += paydayBannerHTML();
   html += todoDashboardHTML();
   html += owedDashboardHTML();
@@ -3683,6 +3809,7 @@ function renderTransactionsPage(){
   var html = '<div class="page-head"><div><p class="muted">'+state.transactions.length+' transaction(s) au total</p></div></div>';
   html += '<div id="tx-form-slot"></div>';
   html += '<div id="unsorted-banner"></div>';
+  html += '<div id="dup-panel">'+duplicatesPanelHTML()+'</div>';
   html += '<div class="filters card card-pad">'+
     '<select id="f-account"><option value="all">Tous les comptes</option>'+state.accounts.map(function(a){return '<option value="'+a.id+'"'+(state.txFilters.account===a.id?' selected':'')+'>'+escapeHtml(a.name)+'</option>';}).join('')+'</select>'+
     '<select id="f-type"><option value="all">Tous types</option><option value="income"'+(state.txFilters.type==='income'?' selected':'')+'>Revenus</option><option value="expense"'+(state.txFilters.type==='expense'?' selected':'')+'>Dépenses</option><option value="transfer"'+(state.txFilters.type==='transfer'?' selected':'')+'>Virements</option></select>'+
@@ -5470,6 +5597,7 @@ function loadUiPrefs(){
       if(u.todoView==='list' || u.todoView==='date' || u.todoView==='shop') state.todoView = u.todoView;
       if(u.popOpen && typeof u.popOpen==='object') state.popOpen = u.popOpen;
       if(u.funkodexInfo && typeof u.funkodexInfo==='object') state.funkodexInfo = u.funkodexInfo;
+      if(Array.isArray(u.dupIgnored)) state.dupIgnored = u.dupIgnored.filter(function(k){ return typeof k==='string'; }).slice(-200);
       if(Array.isArray(u.subsIgnored)) state.subsIgnored = u.subsIgnored.filter(function(k){ return typeof k==='string'; }).slice(0,200);
     }
   }catch(err){}
@@ -5523,7 +5651,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, todoView:state.todoView, popOpen:state.popOpen})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, dupIgnored:state.dupIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, todoView:state.todoView, popOpen:state.popOpen})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -6351,6 +6479,13 @@ function handleAction(btn, act){
     var ldid = btn.getAttribute('data-id'), lkey = 'loan:'+ldid;
     if(armed.has(lkey)){ armed.delete(lkey); if(deleteLoan(ldid)) showToast('Crédit supprimé. Les mensualités déjà enregistrées restent dans tes transactions.'); renderLoansPage(); }
     else { armed.add(lkey); renderLoansPage(); setTimeout(function(){ if(armed.has(lkey)){ armed.delete(lkey); if(state.page==='loans') renderLoansPage(); } }, 4000); }
+  }
+  else if(act==='todo-calendar'){ var ct = (state.todos||[]).find(function(x){ return x.id===btn.getAttribute('data-id'); }); if(ct && ct.due){ openIcs('rappel-'+ct.id+'.ics', todoIcs(ct)); showToast('Ajoute le rappel dans le Calendrier qui s’ouvre.'); } }
+  else if(act==='loan-calendar'){ var cl = (state.loans||[]).find(function(x){ return x.id===btn.getAttribute('data-id'); }), ics = cl && loanIcs(cl); if(ics){ openIcs('prelevements-'+cl.id+'.ics', ics); showToast('Ajoute les rappels dans le Calendrier qui s’ouvre : la veille de chaque prélèvement.'); } }
+  else if(act==='dup-keep'){
+    var keep = btn.getAttribute('data-keep');
+    if(resolveDuplicate(btn.getAttribute('data-ap'), btn.getAttribute('data-manual'), keep)) showToast(keep==='both' ? 'Noté : ce n’est pas un doublon.' : 'Doublon retiré.');
+    renderPageShell();
   }
   else if(act==='todo-focus'){ if(state.page!=='todos') navigateTo('todos'); var tt = document.getElementById('todo-title'); if(tt){ tt.focus(); if(tt.scrollIntoView) tt.scrollIntoView({block:'center'}); } }
   else if(act==='todo-toggle'){ var tid = btn.getAttribute('data-id'), wasDone = ((state.todos||[]).find(function(x){ return x.id===tid; })||{}).done; if(toggleTodo(tid) && !wasDone) showToast(state.todoView==='shop' ? 'Dans le panier 🧺' : 'Tâche faite ✓'); renderTodosPage(); }

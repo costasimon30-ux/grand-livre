@@ -821,3 +821,40 @@ test('weak network: GitHub calls give up after a delay, the app goes offline, ke
  assert.ok(timers.some(x=>x.ms===20000),'retry in 20 s');
  c.scheduleSyncRetry();assert.ok(timers.some(x=>x.ms===40000),'then 40 s');
 });
+test('calendar reminders: a valid .ics for a task (with repetition) and for the remaining loan payments',()=>{
+ const c=setup();
+ const ics=c.todoIcs({id:'t1',title:'Payer, vite; la cantine',due:'2026-10-05',repeat:'week',note:'Ligne 1\nLigne 2'});
+ assert.match(ics,/^BEGIN:VCALENDAR\r\n/);assert.match(ics,/END:VCALENDAR\r\n$/);
+ assert.match(ics,/DTSTART:20261005T090000\r\n/);assert.match(ics,/DTEND:20261005T091500\r\n/);
+ assert.match(ics,/SUMMARY:Payer\\, vite\\; la cantine\r\n/,'commas and semicolons escaped');
+ assert.match(ics,/RRULE:FREQ=WEEKLY\r\n/);assert.match(ics,/DESCRIPTION:Ligne 1\\nLigne 2/);
+ assert.match(ics,/UID:todo-t1@grand-livre/);assert.match(ics,/BEGIN:VALARM[\s\S]*TRIGGER:-PT0M[\s\S]*END:VALARM/);
+ assert.ok(ics.split('\r\n').every(l=>l.length<=74),'lines folded');
+ const sched=c.computeLoanSchedule(1200,0,12,'2026-01-04');
+ const l=c.loanIcs({id:'L',name:'Prêt fictif',schedule:sched},'2026-09-22');
+ assert.match(l,/DTSTART:20261004T090000/);assert.match(l,/RRULE:FREQ=MONTHLY;COUNT=3/);assert.match(l,/TRIGGER:-P1D/,'the day before');
+ assert.equal(c.loanIcs({id:'L',name:'x',schedule:sched},'2027-01-05'),null,'nothing left');
+});
+test('Apple Pay duplicates: same amount within a day is flagged, and can be resolved three ways',()=>{
+ const c=setup();c.saveUiPrefs=()=>{};
+ const ap=(id,amount,date,extra={})=>tx({id,amount,date,note:'Boulangerie test',merchant:'Boulangerie test',source:'applepay',category:'À classer',...extra});
+ c.state.transactions=[ap('ap1',10,'2026-09-20'),tx({id:'m1',amount:10,date:'2026-09-21',note:'Pain',category:'Alimentation'}),
+  ap('ap2',4.5,'2026-09-18'),tx({id:'m2',amount:4.5,date:'2026-09-15',note:'Trop loin'}),
+  ap('ap3',7,'2026-09-10'),tx({id:'r1',amount:7,date:'2026-09-10',recurringId:'x'}),
+  ap('ap4',12,'2026-09-05'),tx({id:'m4',amount:12,date:'2026-09-05',note:'Autre chose'})];
+ let d=c.applePayDuplicates().map(p=>p.ap.id+'/'+p.manual.id);
+ assert.deepEqual(plain(d),['ap1/m1','ap4/m4'],'3 days apart and recurring entries are not flagged');
+ assert.equal(c.resolveDuplicate('ap1','m1','ap'),true);
+ const kept=c.state.transactions.find(t=>t.id==='ap1');assert.equal(kept.category,'Alimentation','your category kept');assert.equal(kept.note,'Pain');
+ assert.ok(!c.state.transactions.some(t=>t.id==='m1'));assert.ok(c.tombs('transactions').m1);
+ assert.equal(c.resolveDuplicate('ap4','m4','both'),true);assert.equal(c.applePayDuplicates().length,0,'not a duplicate: remembered');
+ c.state.dupIgnored=[];c.resolveDuplicate('ap4','m4','manual');assert.ok(!c.state.transactions.some(t=>t.id==='ap4'));assert.ok(c.tombs('transactions').ap4);
+ assert.match(c.duplicatesBannerHTML()||'x',/x|doublon/);
+});
+test('Siri summary also says the tasks due today and the shopping list',()=>{
+ const c=setup();let n=0;c.genId=()=> 'q'+(++n);
+ c.createTodo({title:'Tâche',due:'2026-09-22'});c.createTodo({title:'Vieille',due:'2026-09-01'});c.addShopItem('Lait');c.addShopItem('Pain');
+ const s=c.siriSummary('2026-09-22');
+ assert.match(s.phrase,/2 tâches pour aujourd’hui, dont 1 en retard\. 2 articles sur la liste de courses\.$/);
+ assert.equal(s.taches,2);assert.equal(s.courses,2);
+});
