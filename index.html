@@ -441,6 +441,8 @@
   .todo-edit{padding:12px 0;border-bottom:1px solid var(--line);}
   .todo-done-foot{display:flex;justify-content:flex-end;padding:10px 0 8px;}
   .todo-banner{border-left-color:var(--forest);}
+  .shop-basket .todo-group-head{cursor:default;}
+  .todo-views{flex-wrap:wrap;}
   .owed-hero{padding:24px;margin-bottom:16px;}
   .owed-amount{font-size:40px;font-weight:800;line-height:1.1;margin-top:6px;}
   .owed-actions{display:flex;flex-wrap:wrap;gap:10px;}
@@ -2786,10 +2788,10 @@ function toggleTodoPrio(id){
   return persist();
 }
 function clearDoneTodos(){
-  var done = (state.todos||[]).filter(function(t){ return t.done; });
+  var done = (state.todos||[]).filter(function(t){ return t.done && !isShopTodo(t); });
   if(!done.length) return 0;
   done.forEach(function(t){ markDeleted('todos', t.id); });
-  state.todos = state.todos.filter(function(t){ return !t.done; });
+  state.todos = state.todos.filter(function(t){ return !t.done || isShopTodo(t); });
   persist();
   return done.length;
 }
@@ -2818,7 +2820,7 @@ function todoSectionKey(t, today){
 }
 function todoGroups(view, today){
   today = today || todayStr();
-  var pending = (state.todos||[]).filter(function(t){ return !t.done; });
+  var pending = (state.todos||[]).filter(function(t){ return !t.done && !isShopTodo(t); });
   if(view==='list'){
     var by = Object.create(null);
     pending.forEach(function(t){ var k = t.list || ''; (by[k] = by[k] || []).push(t); });
@@ -2831,8 +2833,9 @@ function todoGroups(view, today){
 }
 function todoCounts(today){
   today = today || todayStr();
-  var c = {overdue:0, today:0, pending:0, done:0};
+  var c = {overdue:0, today:0, pending:0, done:0, shop:0, basket:0};
   (state.todos||[]).forEach(function(t){
+    if(isShopTodo(t)){ if(t.done) c.basket++; else c.shop++; return; }
     if(t.done){ c.done++; return; }
     c.pending++;
     if(t.due && t.due<today) c.overdue++; else if(t.due===today) c.today++;
@@ -2870,7 +2873,7 @@ function todoFieldsHTML(prefix, t){
     '<label class="check-row todo-prio-row"><input type="checkbox" name="prio"'+(t.prio?' checked':'')+'> ★ Prioritaire</label>'+
     '<div class="field"><label for="'+prefix+'-note">Note</label><textarea id="'+prefix+'-note" name="note" rows="2" maxlength="1000" placeholder="Détails, lien, numéro…">'+escapeHtml(t.note||'')+'</textarea></div>';
 }
-function todoRowHTML(t, today, showList){
+function todoRowHTML(t, today, showList, shop){
   var key = 'todo:'+t.id;
   if(state.todoEdit===t.id){
     return '<form class="todo-edit" id="todo-edit-form" data-id="'+t.id+'">'+
@@ -2880,7 +2883,7 @@ function todoRowHTML(t, today, showList){
     '</form>';
   }
   var sec = t.done ? '' : todoSectionKey(t, today), meta = [];
-  if(t.done) meta.push('<span class="todo-chip">Faite le '+fmtDate(t.done)+'</span>');
+  if(t.done && !shop) meta.push('<span class="todo-chip">Faite le '+fmtDate(t.done)+'</span>');
   else if(t.due) meta.push('<span class="todo-chip todo-due '+sec+'">'+escapeHtml(todoDueLabel(t, today))+'</span>');
   if(t.repeat && !t.done) meta.push('<span class="todo-chip">↻ '+TODO_REPEAT_LABELS[t.repeat].toLowerCase()+'</span>');
   if(t.list && showList) meta.push('<span class="todo-chip todo-list-chip">#'+escapeHtml(t.list)+'</span>');
@@ -2891,39 +2894,124 @@ function todoRowHTML(t, today, showList){
       (t.note ? '<span class="todo-note">'+escapeHtml(t.note.split('\n')[0])+'</span>' : '')+
       (meta.length ? '<span class="todo-meta">'+meta.join('')+'</span>' : '')+
     '</button>'+
-    (t.done ? '' : '<button class="icon-btn todo-star'+(t.prio?' on':'')+'" data-act="todo-prio" data-id="'+t.id+'" aria-label="'+(t.prio?'Retirer la priorité':'Rendre prioritaire')+'" aria-pressed="'+(!!t.prio)+'">'+(t.prio?'★':'☆')+'</button>')+
+    (t.done || shop ? '' : '<button class="icon-btn todo-star'+(t.prio?' on':'')+'" data-act="todo-prio" data-id="'+t.id+'" aria-label="'+(t.prio?'Retirer la priorité':'Rendre prioritaire')+'" aria-pressed="'+(!!t.prio)+'">'+(t.prio?'★':'☆')+'</button>')+
     '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="todo-del" data-id="'+t.id+'" aria-label="Supprimer la tâche">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
   '</div>';
 }
+/* ---------- liste de courses ----------
+   Les articles sont les tâches de la liste « Courses ». La vue Courses les
+   range par rayon, dans l'ordre d'un magasin, d'après leur nom. Cocher un
+   article le met dans le panier ; « Vider le panier » les retire à la fin. */
+var SHOP_RAYONS = [
+  {key:'fruits', label:'Fruits et légumes', ico:'🥕', words:['fruit','legume','pomme','poire','banane','orange','citron','fraise','framboise','myrtille','raisin','kiwi','ananas','mangue','peche','abricot','cerise','clementine','mandarine','melon','pasteque','tomate','salade','laitue','mache','roquette','carotte','oignon','ail','echalote','pomme de terre','patate','courgette','aubergine','poivron','concombre','champignon','avocat','epinard','brocoli','chou','chou fleur','haricot vert','poireau','persil','basilic','coriandre','ciboulette','menthe','radis','betterave','navet','celeri','potiron','courge','gingembre']},
+  {key:'pain', label:'Boulangerie', ico:'🥖', words:['pain','baguette','brioche','croissant','viennoiserie','pain de mie','pain au chocolat','chocolatine','biscotte','wrap','tortilla']},
+  {key:'frais', label:'Frais', ico:'🧀', words:['lait','beurre','yaourt','yogourt','skyr','fromage blanc','fromage','emmental','gruyere','comte','camembert','brie','mozzarella','chevre','raclette','parmesan','creme fraiche','creme','oeuf','jambon','lardon','bacon','saucisson','saucisse','chorizo','charcuterie','poulet','dinde','viande','steak','boeuf','veau','porc','agneau','hache','escalope','cordon bleu','poisson','saumon','cabillaud','crevette','surimi','quiche','pate a pizza','pate feuilletee','pate brisee','pate fraiche','gnocchi','tofu','houmous','dessert','flan','mousse']},
+  {key:'surgeles', label:'Surgelés', ico:'🧊', words:['surgele','glace','glacon','frite','pizza','nugget','poisson pane','legumes surgeles']},
+  {key:'sale', label:'Épicerie salée', ico:'🥫', words:['pate','pates','spaghetti','tagliatelle','coquillette','riz','semoule','quinoa','boulgour','lentille','pois chiche','haricot','conserve','thon','sardine','mais','sauce','sauce tomate','pesto','huile','vinaigre','sel','poivre','epice','curry','paprika','moutarde','ketchup','mayonnaise','soupe','bouillon','cornichon','olive','chips','crackers','aperitif','cacahuete','pistache','noix','amande','puree']},
+  {key:'sucre', label:'Épicerie sucrée', ico:'🍫', words:['sucre','farine','levure','chocolat','cacao','cafe','the','tisane','infusion','cereale','muesli','flocon','avoine','confiture','miel','pate a tartiner','nutella','biscuit','gateau','madeleine','compote','bonbon','sirop d erable','lait concentre','creme dessert']},
+  {key:'boissons', label:'Boissons', ico:'🥤', words:['eau','eau gazeuse','jus','jus d orange','soda','coca','limonade','sirop','biere','vin','cidre','champagne','boisson','lait vegetal','lait d avoine']},
+  {key:'hygiene', label:'Hygiène et beauté', ico:'🧴', words:['shampoing','shampooing','apres shampoing','gel douche','savon','dentifrice','brosse a dent','deodorant','rasoir','mousse a raser','papier toilette','pq','coton','coton tige','mouchoir','serviette hygienique','tampon','protege slip','creme hydratante','creme solaire','maquillage','dissolvant','medicament','doliprane','pansement']},
+  {key:'maison', label:'Entretien et maison', ico:'🧽', words:['lessive','adoucissant','liquide vaisselle','pastille lave vaisselle','tablette lave vaisselle','eponge','sac poubelle','essuie tout','sopalin','nettoyant','javel','vinaigre blanc','desodorisant','ampoule','pile','papier alu','aluminium','film alimentaire','papier cuisson','sac congelation','allumette','bougie']},
+  {key:'animaux', label:'Bébé et animaux', ico:'🐾', words:['couche','lingette','lait infantile','petit pot','croquette','patee','litiere','friandise chat','friandise chien']}
+];
+var SHOP_OTHER = {key:'autre', label:'Autres', ico:'🛒'};
+/* « 2 paquets de pâtes » → rayon Épicerie salée. On garde le mot-clé le plus
+   long qui colle (« crème solaire » avant « crème »), au pluriel près. */
+var shopIndex = null;
+function shopRayon(title){
+  if(!shopIndex){
+    shopIndex = [];
+    SHOP_RAYONS.forEach(function(r){ r.words.forEach(function(w){ shopIndex.push({words:w.split(' '), rayon:r}); }); });
+    shopIndex.sort(function(a,b){ return b.words.join(' ').length - a.words.join(' ').length; });
+  }
+  var toks = normalizeSearch(String(title||'').replace(/œ/gi,'oe').replace(/æ/gi,'ae')).replace(/[’'-]/g,' ').replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(Boolean);
+  function same(tok, w){ return tok===w || tok===w+'s' || tok===w+'x' || (w.length>3 && tok===w.replace(/al$/,'aux')); }
+  for(var i=0;i<shopIndex.length;i++){
+    var kw = shopIndex[i].words;
+    for(var j=0;j+kw.length<=toks.length;j++){
+      var ok = true;
+      for(var k=0;k<kw.length;k++){ if(!same(toks[j+k], kw[k])){ ok = false; break; } }
+      if(ok) return shopIndex[i].rayon;
+    }
+  }
+  return SHOP_OTHER;
+}
+function isShopTodo(t){ return !!t.list && normalizeSearch(t.list)==='courses'; }
+function shopListName(){
+  var t = (state.todos||[]).find(isShopTodo);
+  return t ? t.list : 'Courses';
+}
+/* Ajoute un article ; s'il est déjà sur la liste on ne le double pas, s'il est
+   dans le panier il revient sur la liste. */
+function addShopItem(title){
+  title = cleanTodoText(title, 200);
+  if(!title) return 'empty';
+  title = title.charAt(0).toUpperCase()+title.slice(1);
+  var key = normalizeSearch(title);
+  var same = (state.todos||[]).filter(function(t){ return isShopTodo(t) && normalizeSearch(t.title)===key; });
+  if(same.some(function(t){ return !t.done; })) return 'already';
+  var inBasket = same.find(function(t){ return t.done; });
+  if(inBasket){ delete inBasket.done; stamp(inBasket); return persist() ? 'back' : 'error'; }
+  return createTodo({title:title, list:shopListName()}) ? 'added' : 'error';
+}
+function shopGroups(){
+  var by = Object.create(null);
+  (state.todos||[]).forEach(function(t){
+    if(!isShopTodo(t) || t.done) return;
+    var r = shopRayon(t.title);
+    (by[r.key] = by[r.key] || {rayon:r, items:[]}).items.push(t);
+  });
+  return SHOP_RAYONS.concat([SHOP_OTHER]).filter(function(r){ return by[r.key]; }).map(function(r){
+    return {key:'s:'+r.key, label:r.ico+' '+r.label, items:by[r.key].items.sort(function(a,b){ return a.title.localeCompare(b.title,'fr'); })};
+  });
+}
+function clearBasket(){
+  var done = (state.todos||[]).filter(function(t){ return isShopTodo(t) && t.done; });
+  if(!done.length) return 0;
+  done.forEach(function(t){ markDeleted('todos', t.id); });
+  state.todos = state.todos.filter(function(t){ return !(isShopTodo(t) && t.done); });
+  persist();
+  return done.length;
+}
+
 function renderTodosPage(){
   var c = document.getElementById('content');
-  var today = todayStr(), view = state.todoView==='list' ? 'list' : 'date', counts = todoCounts(today);
+  var today = todayStr(), view = state.todoView==='list' || state.todoView==='shop' ? state.todoView : 'date', counts = todoCounts(today), shop = view==='shop';
   var fold = state.todoFold || (state.todoFold = {});
-  var html = '<div class="page-head"><div><p class="muted">Tes tâches, par date ou par liste. Coche ce qui est fait.</p></div></div>';
-  html += '<form class="card todo-add" id="todo-add-form">'+
-    '<div class="todo-add-line"><input id="todo-title" name="title" maxlength="200" autocomplete="off" placeholder="Nouvelle tâche…" aria-label="Nouvelle tâche">'+
+  var html = '<div class="page-head"><div><p class="muted">'+(shop ? 'Ta liste de courses, rangée par rayon. Coche ce qui est dans le panier.' : 'Tes tâches, par date ou par liste. Coche ce qui est fait.')+'</p></div></div>';
+  html += '<form class="card todo-add" id="todo-add-form" data-shop="'+(shop?'1':'')+'">'+
+    '<div class="todo-add-line"><input id="todo-title" name="title" maxlength="200" autocomplete="off" placeholder="'+(shop ? 'Ajouter un article…' : 'Nouvelle tâche…')+'" aria-label="'+(shop ? 'Ajouter un article' : 'Nouvelle tâche')+'">'+
     '<button type="submit" class="btn btn-primary">Ajouter</button></div>'+
+    (shop ? '<p class="faint small todo-hint">Il se range tout seul dans son rayon. Tu peux en écrire plusieurs à la fois, séparés par des virgules.</p>' :
     '<p class="faint small todo-hint">Astuce : « #courses » la range dans une liste, « ! » la rend prioritaire, « demain » lui donne une date.</p>'+
     '<button type="button" class="btn btn-ghost btn-sm" data-act="todo-options" aria-expanded="'+(!!state.todoOptions)+'">'+(state.todoOptions ? 'Moins d’options' : 'Plus d’options')+'</button>'+
-    (state.todoOptions ? '<div class="todo-options">'+todoFieldsHTML('ta')+'</div>' : '')+
+    (state.todoOptions ? '<div class="todo-options">'+todoFieldsHTML('ta')+'</div>' : ''))+
   '</form>';
   html += '<div class="todo-toolbar"><div class="todo-views" role="group" aria-label="Affichage">'+
-    [['date','Par date'],['list','Par liste']].map(function(o){ var on = view===o[0];
+    [['date','Par date'],['list','Par liste'],['shop','🛒 Courses']].map(function(o){ var on = view===o[0];
       return '<button class="btn btn-sm '+(on?'btn-primary':'btn-ghost')+'" data-act="todo-view" data-view="'+o[0]+'"'+(on?' aria-current="true"':'')+'>'+o[1]+'</button>'; }).join('')+'</div>'+
-    '<span class="faint small">'+counts.pending+' à faire'+(counts.overdue ? ' · <span class="todo-late">'+counts.overdue+' en retard</span>' : '')+'</span></div>';
-  var groups = todoGroups(view, today);
-  if(!groups.length) html += '<div class="card card-pad empty">'+(counts.done ? 'Tout est fait 🎉' : 'Aucune tâche. Écris-en une ci-dessus.')+'</div>';
+    '<span class="faint small">'+(shop ? counts.shop+' article'+(counts.shop>1?'s':'')+(counts.basket ? ' · '+counts.basket+' dans le panier' : '') :
+      counts.pending+' à faire'+(counts.overdue ? ' · <span class="todo-late">'+counts.overdue+' en retard</span>' : ''))+'</span></div>';
+  var groups = shop ? shopGroups() : todoGroups(view, today);
+  if(!groups.length) html += '<div class="card card-pad empty">'+(shop ? (counts.basket ? 'Tout est dans le panier 🎉' : 'Liste de courses vide. Ajoute un article ci-dessus.') : (counts.done ? 'Tout est fait 🎉' : 'Aucune tâche. Écris-en une ci-dessus.'))+'</div>';
   groups.forEach(function(g){
     var folded = !!fold[g.key];
     html += '<div class="card todo-group'+(folded?' is-folded':'')+(g.section==='overdue'?' is-late':'')+'">'+
       '<button class="todo-group-head" data-act="todo-fold" data-key="'+escapeHtml(g.key)+'" aria-expanded="'+(!folded)+'">'+
         '<span class="todo-group-name">'+escapeHtml(g.label)+'</span><span class="todo-group-count">'+g.items.length+'</span>'+
         '<span class="rec-group-chev" aria-hidden="true">'+(folded?'▸':'▾')+'</span></button>'+
-      (folded ? '' : g.items.map(function(t){ return todoRowHTML(t, today, view==='date'); }).join(''))+
+      (folded ? '' : g.items.map(function(t){ return todoRowHTML(t, today, view==='date', shop); }).join(''))+
     '</div>';
   });
-  var done = (state.todos||[]).filter(function(t){ return t.done; }).sort(function(a,b){ return a.done<b.done?1:(a.done>b.done?-1:(b.updatedAt||0)-(a.updatedAt||0)); });
-  if(done.length){
+  var done = (state.todos||[]).filter(function(t){ return t.done && (shop ? isShopTodo(t) : !isShopTodo(t)); }).sort(function(a,b){ return a.done<b.done?1:(a.done>b.done?-1:(b.updatedAt||0)-(a.updatedAt||0)); });
+  if(done.length && shop){
+    var bk = 'shop-clear';
+    html += '<div class="card todo-group todo-done shop-basket">'+
+      '<div class="todo-group-head"><span class="todo-group-name">🧺 Dans le panier</span><span class="todo-group-count">'+done.length+'</span><span></span></div>'+
+      done.map(function(t){ return todoRowHTML(t, today, false, true); }).join('')+
+      '<div class="todo-done-foot"><button class="btn btn-ghost btn-sm'+(armed.has(bk)?' danger-armed':'')+'" data-act="shop-clear">'+(armed.has(bk)?'Confirmer : vider le panier':'Vider le panier')+'</button></div>'+
+    '</div>';
+  } else if(done.length){
     var open = !!state.todoDoneOpen, ck = 'todo-clear';
     html += '<div class="card todo-group todo-done'+(open?'':' is-folded')+'">'+
       '<button class="todo-group-head" data-act="todo-done-toggle" aria-expanded="'+open+'"><span class="todo-group-name">Faites</span><span class="todo-group-count">'+done.length+'</span>'+
@@ -5377,7 +5465,7 @@ function loadUiPrefs(){
       if(typeof u.reportSeen==='string') state.reportSeen = u.reportSeen;
       state.funkodex = u.funkodex===true;
       if(['grid','licence','showcase'].indexOf(u.popView)!==-1) state.popView = u.popView;
-      if(u.todoView==='list' || u.todoView==='date') state.todoView = u.todoView;
+      if(u.todoView==='list' || u.todoView==='date' || u.todoView==='shop') state.todoView = u.todoView;
       if(u.popOpen && typeof u.popOpen==='object') state.popOpen = u.popOpen;
       if(u.funkodexInfo && typeof u.funkodexInfo==='object') state.funkodexInfo = u.funkodexInfo;
       if(Array.isArray(u.subsIgnored)) state.subsIgnored = u.subsIgnored.filter(function(k){ return typeof k==='string'; }).slice(0,200);
@@ -6230,12 +6318,16 @@ function handleAction(btn, act){
     else { armed.add(lkey); renderLoansPage(); setTimeout(function(){ if(armed.has(lkey)){ armed.delete(lkey); if(state.page==='loans') renderLoansPage(); } }, 4000); }
   }
   else if(act==='todo-focus'){ if(state.page!=='todos') navigateTo('todos'); var tt = document.getElementById('todo-title'); if(tt){ tt.focus(); if(tt.scrollIntoView) tt.scrollIntoView({block:'center'}); } }
-  else if(act==='todo-toggle'){ var tid = btn.getAttribute('data-id'), wasDone = ((state.todos||[]).find(function(x){ return x.id===tid; })||{}).done; if(toggleTodo(tid) && !wasDone) showToast('Tâche faite ✓'); renderTodosPage(); }
+  else if(act==='todo-toggle'){ var tid = btn.getAttribute('data-id'), wasDone = ((state.todos||[]).find(function(x){ return x.id===tid; })||{}).done; if(toggleTodo(tid) && !wasDone) showToast(state.todoView==='shop' ? 'Dans le panier 🧺' : 'Tâche faite ✓'); renderTodosPage(); }
   else if(act==='todo-prio'){ toggleTodoPrio(btn.getAttribute('data-id')); renderTodosPage(); }
   else if(act==='todo-edit'){ state.todoEdit = btn.getAttribute('data-id'); renderTodosPage(); }
   else if(act==='todo-edit-cancel'){ state.todoEdit = null; renderTodosPage(); }
   else if(act==='todo-options'){ state.todoOptions = !state.todoOptions; var keepTitle = (document.getElementById('todo-title')||{}).value||''; renderTodosPage(); var nt = document.getElementById('todo-title'); if(nt){ nt.value = keepTitle; } }
-  else if(act==='todo-view'){ state.todoView = btn.getAttribute('data-view')==='list' ? 'list' : 'date'; saveUiPrefs(); renderTodosPage(); }
+  else if(act==='todo-view'){ var tv = btn.getAttribute('data-view'); state.todoView = tv==='list' || tv==='shop' ? tv : 'date'; state.todoEdit = null; saveUiPrefs(); renderTodosPage(); }
+  else if(act==='shop-clear'){
+    if(armed.has('shop-clear')){ armed.delete('shop-clear'); var nb = clearBasket(); if(nb) showToast('Panier vidé : '+nb+' article'+(nb>1?'s':'')+'.'); renderTodosPage(); }
+    else { armed.add('shop-clear'); renderTodosPage(); setTimeout(function(){ if(armed.has('shop-clear')){ armed.delete('shop-clear'); if(state.page==='todos') renderTodosPage(); } }, 4000); }
+  }
   else if(act==='todo-fold'){ var tk = btn.getAttribute('data-key'); state.todoFold = state.todoFold||{}; if(state.todoFold[tk]) delete state.todoFold[tk]; else state.todoFold[tk] = 1; renderTodosPage(); }
   else if(act==='todo-done-toggle'){ state.todoDoneOpen = !state.todoDoneOpen; renderTodosPage(); }
   else if(act==='todo-del'){
@@ -6438,6 +6530,14 @@ document.addEventListener('submit', function(e){
   }
   if(form.id==='todo-add-form'){
     e.preventDefault();
+    if(form.getAttribute('data-shop')==='1'){
+      var items = String(new FormData(form).get('title')||'').split(/[,;\n]+/), res = {added:0, already:0, back:0};
+      items.forEach(function(it){ var r = addShopItem(it); if(res[r]!==undefined) res[r]++; });
+      if(!res.added && !res.back && !res.already){ showToast('Écris d’abord l’article.', true); return; }
+      if(res.already && !res.added && !res.back) showToast(res.already>1 ? 'Déjà sur la liste.' : 'Déjà sur la liste.');
+      renderTodosPage(); var sa = document.getElementById('todo-title'); if(sa) sa.focus();
+      return;
+    }
     var tf = readTodoForm(form), quick = parseTodoInput(tf.title);
     var data = {title:quick.title, list:cleanTodoText(tf.list,40) || quick.list, due:tf.due || quick.due, prio:tf.prio || quick.prio, repeat:tf.repeat, note:tf.note};
     if(!data.title){ showToast('Écris d’abord la tâche.', true); return; }

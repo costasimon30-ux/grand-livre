@@ -754,7 +754,7 @@ test('to do list: quick entry, sections by date and by list, priority first',()=
  assert.deepEqual(g.map(x=>x.section),['overdue','today','later','none']);
  assert.deepEqual(g[1].items.map(t=>t.title),['Important','Aujourd’hui'],'priority first');
  assert.deepEqual(plain(c.todoGroups('list','2026-09-22')).map(x=>x.label),['Admin','Sans liste']);
- assert.deepEqual(plain(c.todoCounts('2026-09-22')),{overdue:1,today:2,pending:5,done:0});
+ assert.deepEqual(plain(c.todoCounts('2026-09-22')),{overdue:1,today:2,pending:5,done:0,shop:0,basket:0});
  assert.match(c.todoDashboardHTML(),/tâches pour aujourd’hui/);
  assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
 });
@@ -783,4 +783,22 @@ test('to do list: tasks sync between two devices, deletions win, and bad tasks a
  assert.throws(()=>a.validatePayload({...data,todos:[{id:'z',title:'Ok',repeat:'hourly',updatedAt:1}]},true));
  assert.throws(()=>a.validatePayload({...data,todos:[{id:'z',title:'Ok',due:'2026-02-30',updatedAt:1}]},true));
  const legacy={...data};delete legacy.todos;assert.deepEqual(plain(a.validatePayload(legacy,true).todos),[],'older backups stay readable');
+});
+test('shopping list: items sort themselves by aisle, are not doubled, and the basket can be emptied',()=>{
+ const c=setup();let n=0;c.genId=()=> 's'+(++n);
+ const r=t=>c.shopRayon(t).key;
+ assert.equal(r('Tomates'),'fruits');assert.equal(r('2 paquets de pâtes'),'sale');assert.equal(r('Crème solaire'),'hygiene','longest keyword wins');
+ assert.equal(r('Crème fraîche'),'frais');assert.equal(r('Papier toilette'),'hygiene');assert.equal(r('Liquide vaisselle'),'maison');
+ assert.equal(r('Lait'),'frais');assert.equal(r('Jus d’orange'),'boissons');assert.equal(r('Œufs'),'frais','œ is read as oe');assert.equal(r('Oeufs'),'frais');
+ assert.equal(r('Cadeau pour Marie'),'autre');
+ assert.equal(c.addShopItem('Tomates'),'added');assert.equal(c.addShopItem('tomates'),'already','not doubled');
+ c.addShopItem('Pâtes');c.addShopItem('Lessive');c.createTodo({title:'Une tâche',due:'2026-09-22'});
+ assert.deepEqual(plain(c.shopGroups()).map(g=>g.key),['s:fruits','s:sale','s:maison'],'store order');
+ assert.equal(c.state.todos.find(t=>t.title==='Tomates').list,'Courses');
+ assert.deepEqual(plain(c.todoGroups('date','2026-09-22')).map(g=>g.items.length),[1],'shopping items stay out of the task views');
+ const tom=c.state.todos.find(t=>t.title==='Tomates');c.toggleTodo(tom.id,'2026-09-22');
+ assert.equal(c.todoCounts('2026-09-22').basket,1);assert.equal(c.addShopItem('Tomates'),'back','back from the basket');assert.equal(tom.done,undefined);
+ c.toggleTodo(tom.id,'2026-09-22');const task=c.state.todos.find(t=>t.title==='Une tâche');c.toggleTodo(task.id,'2026-09-22');
+ assert.equal(c.clearDoneTodos(),1,'clearing done tasks leaves the basket alone');assert.equal(c.clearBasket(),1);assert.ok(c.tombs('todos')[tom.id]);
+ assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
 });
