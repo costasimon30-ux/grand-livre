@@ -2,7 +2,7 @@
 
 Siri te lit le point du jour, sans ouvrir Grand Livre. Par exemple :
 
-> Point du lundi 7 décembre. Il te reste 32 euros 81 par jour jusqu'à la paie du 28 décembre. Solde BoursoBank : 709 euros 14. Pluxee : 25 euros disponibles aujourd'hui.
+> Point du lundi 7 décembre. Il te reste 32 euros 81 par jour jusqu'à la paie du 28 décembre. Solde BoursoBank : 709 euros 14. Pluxee : 25 euros disponibles aujourd'hui. 2 tâches pour aujourd'hui. 6 articles sur la liste de courses.
 
 **Comment ça marche.** À chaque synchronisation, Grand Livre dépose un petit fichier `resume-siri.json` dans ton dépôt privé `grand-livre-data`. Le raccourci lit ce fichier et le dit à voix haute.
 
