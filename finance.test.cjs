@@ -743,3 +743,44 @@ test('credits: the TAEG typed in is converted to the monthly rate before computi
  assert.equal(c.computeLoanSchedule(1000,12,12,'2026-01-10')[0][1],88.85);
  assert.equal(Math.round(s.reduce((t,r)=>t+r[2],0)*100)/100,1000,'the whole capital is repaid');
 });
+test('to do list: quick entry, sections by date and by list, priority first',()=>{
+ const c=setup();let n=0;c.genId=()=> 't'+(++n);
+ assert.deepEqual(plain(c.parseTodoInput('Appeler le garage demain #auto !','2026-09-22')),{title:'Appeler le garage',list:'auto',due:'2026-09-23',prio:true});
+ assert.deepEqual(plain(c.parseTodoInput("Courses aujourd’hui",'2026-09-22')),{title:'Courses',list:'',due:'2026-09-22',prio:false});
+ assert.equal(c.createTodo({title:'   '}),null,'empty title refused');
+ c.createTodo({title:'Sans date'});c.createTodo({title:'En retard',due:'2026-09-20',list:'Admin'});c.createTodo({title:'Aujourd’hui',due:'2026-09-22'});
+ c.createTodo({title:'Important',due:'2026-09-22',prio:true,list:'Admin'});c.createTodo({title:'Plus tard',due:'2026-11-01'});
+ const g=plain(c.todoGroups('date','2026-09-22'));
+ assert.deepEqual(g.map(x=>x.section),['overdue','today','later','none']);
+ assert.deepEqual(g[1].items.map(t=>t.title),['Important','Aujourd’hui'],'priority first');
+ assert.deepEqual(plain(c.todoGroups('list','2026-09-22')).map(x=>x.label),['Admin','Sans liste']);
+ assert.deepEqual(plain(c.todoCounts('2026-09-22')),{overdue:1,today:2,pending:5,done:0});
+ assert.match(c.todoDashboardHTML(),/tâches pour aujourd’hui/);
+ assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
+});
+test('to do list: a repeating task leaves a done copy and moves to its next date; done tasks can be cleared',()=>{
+ const c=setup();let n=0;c.genId=()=> 't'+(++n);
+ const t=c.createTodo({title:'Sortir les poubelles',due:'2026-09-15',repeat:'week'});
+ assert.equal(c.toggleTodo(t.id,'2026-09-22'),true);
+ assert.equal(t.due,'2026-09-29','next date after today, no catch-up series');assert.equal(t.done,undefined);
+ const copy=c.state.todos.find(x=>x.done);assert.equal(copy.title,'Sortir les poubelles');assert.equal(copy.done,'2026-09-22');assert.equal(copy.repeat,undefined);
+ assert.equal(c.nextTodoDue('2026-01-31','month','2026-01-31'),'2026-02-28');assert.equal(c.nextTodoDue('2026-09-22','day','2026-09-22'),'2026-09-23');
+ const once=c.createTodo({title:'Une fois'});c.toggleTodo(once.id,'2026-09-22');assert.equal(once.done,'2026-09-22');
+ c.toggleTodo(once.id,'2026-09-22');assert.equal(once.done,undefined,'unchecked');
+ c.toggleTodo(once.id,'2026-09-22');
+ assert.equal(c.createTodo({title:'Sans date qui revient',repeat:'day'}).repeat,undefined,'no repetition without a date');
+ assert.equal(c.clearDoneTodos(),2);assert.ok(c.tombs('todos')[once.id]);assert.equal(c.state.todos.filter(x=>x.done).length,0);
+ assert.equal(c.deleteTodo(t.id),true);assert.ok(c.tombs('todos')[t.id]);
+});
+test('to do list: tasks sync between two devices, deletions win, and bad tasks are refused',()=>{
+ const a=setup(),b=setup();let n=0;a.genId=()=> 'x'+(++n);
+ const t=a.createTodo({title:'Renouveler la carte',list:'Admin',due:'2026-10-01'});
+ b.mergeRemoteIntoState(plain(a.dataPayload()));assert.equal(b.state.todos.length,1);assert.equal(b.state.todos[0].list,'Admin');
+ b.toggleTodo(t.id,'2026-09-22');b.state.todos[0].updatedAt+=1000;/* frozen test clock */a.mergeRemoteIntoState(plain(b.dataPayload()));assert.equal(a.state.todos[0].done,'2026-09-22');
+ a.state.todos[0].updatedAt=0;a.deleteTodo(t.id);a.tombs('todos')[t.id]+=5000;b.mergeRemoteIntoState(plain(a.dataPayload()));assert.equal(b.state.todos.length,0,'deleted everywhere');
+ const data=plain(a.dataPayload());
+ assert.throws(()=>a.validatePayload({...data,todos:[{id:'z',title:'',updatedAt:1}]},true));
+ assert.throws(()=>a.validatePayload({...data,todos:[{id:'z',title:'Ok',repeat:'hourly',updatedAt:1}]},true));
+ assert.throws(()=>a.validatePayload({...data,todos:[{id:'z',title:'Ok',due:'2026-02-30',updatedAt:1}]},true));
+ const legacy={...data};delete legacy.todos;assert.deepEqual(plain(a.validatePayload(legacy,true).todos),[],'older backups stay readable');
+});
