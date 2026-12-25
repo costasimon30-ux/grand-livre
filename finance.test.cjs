@@ -796,7 +796,7 @@ test('shopping lists: named lists, aisles, no doubles, basket, duplicate and del
  assert.equal(c.addShopListItem(pizza.id,'Mozzarella'),'already');c.addShopListItem(pizza.id,'Champignons');c.addShopListItem(pizza.id,'Farine');
  assert.deepEqual(plain(c.shopGroups(c.shopItemsOf(pizza.id))).map(g=>g.key),['s:fruits','s:frais','s:sucre'],'store order');
  const farine=c.shopItemsOf(pizza.id).find(i=>i.title==='Farine');c.toggleShopItem(farine.id,'2026-09-22');
- assert.deepEqual(plain(c.shopStats(pizza.id)),{total:3,done:1,pending:2});
+ assert.deepEqual(plain(c.shopStats(pizza.id)),{total:3,done:1,pending:2,subs:0});
  assert.equal(c.addShopListItem(pizza.id,'farine'),'back','back from the basket');c.toggleShopItem(farine.id,'2026-09-22');
  assert.equal(c.restockShopList(pizza.id),1);c.toggleShopItem(farine.id,'2026-09-22');
  const copy=c.createShopList('Pizza bis','🍕',pizza.id);assert.equal(c.shopItemsOf(copy.id).length,3,'duplicated, all to buy');assert.ok(c.shopItemsOf(copy.id).every(i=>!i.done));
@@ -879,4 +879,36 @@ test('Siri summary also says the tasks due today and the shopping list',()=>{
  const s=c.siriSummary('2026-09-22');
  assert.match(s.phrase,/2 tâches pour aujourd’hui, dont 1 en retard\. 2 articles sur ta liste de courses\.$/);
  assert.equal(s.taches,2);assert.equal(s.courses,2);
+});
+test('shopping sub-lists: one level, totals include them, duplicated and deleted with their list, store mode follows',()=>{
+ const c=setup();let n=0;c.genId=()=> 'u'+(++n);
+ const ny=c.createShopList('Nouvel an','🥂');c.addShopListItem(ny.id,'Champagne');
+ const boursin=c.createShopList('Feuilleté boursin','🧀','',ny.id);assert.equal(boursin.parentId,ny.id);
+ c.addShopListItem(boursin.id,'Pâte feuilletée');c.addShopListItem(boursin.id,'Boursin');
+ assert.equal(c.createShopList('Trop profond','🍕','',boursin.id),null,'only one level');
+ assert.deepEqual(plain(c.topShopLists()).map(l=>l.name),['Nouvel an']);
+ assert.deepEqual(plain(c.childShopLists(ny.id)).map(l=>l.name),['Feuilleté boursin']);
+ assert.deepEqual(plain(c.shopStats(ny.id)),{total:3,done:0,pending:3,subs:1},'totals include the sub-list');
+ const pate=c.shopItemsOf(boursin.id)[0];c.toggleShopItem(pate.id,'2026-12-30');
+ assert.equal(c.restockShopList(ny.id),1,'restock reaches the sub-lists');c.toggleShopItem(pate.id,'2026-12-30');
+ assert.equal(c.clearShopBasket(c.shopTreeIds(ny.id)),1);
+ // a recipe reused in another list
+ const other=c.createShopList('Apéro','🍕');const reuse=c.createShopList('Feuilleté boursin','🧀',boursin.id,other.id);
+ assert.equal(c.shopItemsOf(reuse.id).length,1,'items of the recipe copied');
+ // duplicate a whole list: sub-lists come along
+ const copy=c.createShopList('Nouvel an 2028','🥂',ny.id);
+ assert.equal(c.childShopLists(copy.id).length,1);assert.equal(c.shopStats(copy.id).total,2);
+ // store mode: an included list brings its sub-lists
+ c.state.shopStoreOff=[other.id,copy.id];assert.deepEqual(plain(c.storeListIds()).sort(),[ny.id,boursin.id].sort());
+ // delete the list: its sub-lists and items go too
+ assert.equal(c.deleteShopList(ny.id),true);
+ assert.ok(!c.state.shopLists.some(l=>l.id===boursin.id));assert.ok(c.tombs('shopLists')[boursin.id]);assert.equal(c.shopItemsOf(boursin.id).length,0);
+ // an orphan sub-list (parent deleted on another device) becomes a main list
+ c.state.shopLists.push({id:'orph',name:'Orpheline',emoji:'🍕',parentId:'gone',updatedAt:1});
+ assert.ok(c.topShopLists().some(l=>l.id==='orph'));
+ assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
+ assert.throws(()=>c.validatePayload({...plain(c.dataPayload()),shopLists:[{id:'x',name:'X',emoji:'🍕',parentId:'x',updatedAt:1}]},true),'a list cannot be its own parent');
+});
+test('shopping aisles know common cheese brands',()=>{
+ const c=setup();for(const t of ['Boursin','Kiri','Babybel','Feta','Mascarpone','Fromage râpé']) assert.equal(c.shopRayon(t).key,'frais',t);
 });
