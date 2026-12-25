@@ -940,3 +940,45 @@ test('shopping: share text by aisle with sub-lists, and habitual items come back
  assert.deepEqual(plain(c.shopHabituals(ny.id)),['Pain','lait'],'bought at least twice, most often first');
  c.addShopListItem(ny.id,'Pain');assert.deepEqual(plain(c.shopHabituals(ny.id)),['lait'],'not shown when already on the list');
 });
+test('bank CSV import: columns recognised, labels cleaned, duplicates and older lines unchecked, never imported twice',()=>{
+ const c=setup();c.state.accounts[0].initialBalance=1000;
+ c.state.transactions=[tx({id:'mine',amount:4.2,date:'2026-09-14',note:'Boulangerie',category:'Alimentation',merchant:'Boulangerie test'}),
+  tx({id:'k',amount:30,date:'2026-09-01',merchant:'Cafe Test',category:'Restaurant'})];
+ // fictional BoursoBank-style export
+ const csv='\uFEFFdateOp;dateVal;label;category;categoryParent;supplierFound;amount;comment;accountNum;accountLabel;accountbalance\n'+
+  '2026-09-20;2026-09-20;"CARTE 19/09/26 CAFE TEST CB*0000";Restaurants;Loisirs;cafe test;-12,50;;00000000000;Compte test;987,30\n'+
+  '2026-09-18;2026-09-18;"VIR SEPA RECU /FRM EMPLOYEUR FICTIF SALAIRE";Salaire;Revenus;;"2 100,00";;00000000000;Compte test;999,80\n'+
+  '2026-09-15;2026-09-15;"CARTE 14/09/26 BOULANGERIE TEST CB*0000";Alimentation;Alimentation;;-4,20;;00000000000;Compte test;0\n'+
+  '2026-09-20;2026-09-20;"CARTE 19/09/26 CAFE TEST CB*0000";Restaurants;Loisirs;cafe test;-12,50;;00000000000;Compte test;0\n'+
+  '2026-08-01;2026-08-01;"PRLV SEPA ASSURANCE FICTIVE";Assurance;Assurance;;-20,00;;00000000000;Compte test;0\n';
+ const imp=c.buildCsvImport(csv,'a');
+ assert.equal(imp.error,undefined);assert.equal(imp.rows.length,5);
+ const r=plain(imp.rows);
+ const cafe=r.filter(x=>x.label==='Cafe Test');assert.equal(cafe.length,2,'two identical lines kept apart');assert.notEqual(cafe[0].id,cafe[1].id);
+ assert.equal(cafe[0].category,'Restaurant','category remembered from the merchant');assert.equal(cafe[0].on,true);
+ const sal=r.find(x=>x.type==='income');assert.equal(sal.amount,2100);assert.equal(sal.category,'Salaire');assert.equal(sal.label,'Employeur Fictif Salaire');assert.equal(c.cleanBankLabel('VIR SEPA RECU /FRM SOCIETE TEST /MOTIF PRIME /REF 123'),'Societe Test');
+ assert.equal(r.find(x=>x.amount===4.2).dup,true,'already entered by hand, 1 day apart');assert.equal(r.find(x=>x.amount===4.2).on,false);
+ assert.equal(r.find(x=>x.amount===20).old,true,'older than my entries: unchecked');assert.equal(r.find(x=>x.amount===20).category,'Assurance','bank category used when it exists');
+ assert.deepEqual(plain(imp.bankBalance),{amount:987.3,date:'2026-09-20'});
+ assert.equal(c.applyCsvImport(imp),3);assert.equal(c.state.transactions.length,5);
+ const again=c.buildCsvImport(csv,'a');assert.equal(again.rows.filter(x=>x.already).length,3);assert.equal(c.applyCsvImport(again),0,'never twice');
+ assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
+ // another bank: debit / credit columns, dd/mm/yyyy, comma separator
+ const other='Date,Libellé,Débit,Crédit\n21/09/2026,"PAIEMENT CB SUPERMARCHE FICTIF","35,10",\n22/09/2026,REMBOURSEMENT AMI,,"15,00"\n';
+ const o=plain(c.buildCsvImport(other,'b').rows);
+ assert.deepEqual(o.map(x=>[x.date,x.type,x.amount,x.label]),[['2026-09-22','income',15,'Remboursement Ami'],['2026-09-21','expense',35.1,'Supermarche Fictif']]);
+ assert.match(c.buildCsvImport('pas un relevé\n1;2','a').error,/colonnes/);
+ assert.equal(c.parseBankAmount('(12,00)'),-12);assert.equal(c.parseBankAmount('1.234,56'),1234.56);assert.equal(c.parseBankAmount('1,234.56'),1234.56);
+});
+test('shopping ticket becomes an expense; budgets in the Siri summary and the monthly report',()=>{
+ const c=setup();let n=0;c.genId=()=> 'k'+(++n);
+ c.state.transactions=[tx({id:'r',amount:230,category:'Restaurant',date:'2026-09-10'}),tx({id:'l',amount:90,category:'Loisirs',date:'2026-09-11'})];
+ c.setBudget('Restaurant',200);c.setBudget('Loisirs',100);c.setBudget('Transport',50);
+ const s=c.siriSummary('2026-09-22').phrase;
+ assert.match(s,/Budget Restaurant dépassé de 30 euros\./);assert.match(s,/Budget Loisirs à 90 pour cent, il reste 10 euros\./);assert.doesNotMatch(s,/Transport/);
+ const rep=plain(c.monthReport('2026-09'));assert.equal(rep.budgets.length,3);
+ assert.match(c.monthReportHTML('2026-09',true),/Budgets : 2 tenus sur 3 · Restaurant dépassé de 30,00/);
+ // ticket: createTransaction path used by the form
+ assert.equal(c.createTransaction({type:'expense',amount:48.6,accountId:'a',category:'Alimentation',date:'2026-09-22',note:'Courses — Semaine'}),true);
+ assert.equal(c.categorySpend('2026-09').Alimentation,48.6);
+});
