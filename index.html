@@ -628,13 +628,11 @@
     .btn-primary:not(:disabled):hover{box-shadow:0 2px 4px rgba(0,0,0,.25),0 10px 22px -8px rgba(0,0,0,.65);}
   }
   /* arrivée sur un onglet : les cases montent en cascade, les barres se remplissent */
-  @keyframes rise{from{opacity:0;transform:translateY(10px);}}
+  @keyframes rise{from{opacity:0;transform:translateY(6px);}}
   @keyframes grow{from{transform:scaleX(0);}}
-  .content.enter>*{animation:rise 420ms cubic-bezier(.2,.8,.2,1) both;}
-  .content.enter>*:nth-child(2){animation-delay:45ms;} .content.enter>*:nth-child(3){animation-delay:90ms;}
-  .content.enter>*:nth-child(4){animation-delay:135ms;} .content.enter>*:nth-child(5){animation-delay:180ms;}
-  .content.enter>*:nth-child(6){animation-delay:225ms;} .content.enter>*:nth-child(n+7){animation-delay:270ms;}
-  .content.enter .bar-fill{transform-origin:left;animation:grow 700ms cubic-bezier(.2,.8,.2,1) 200ms both;}
+  .content.enter>*{animation:rise 240ms cubic-bezier(.2,.8,.2,1) both;}
+  .content.enter>*:nth-child(2){animation-delay:30ms;} .content.enter>*:nth-child(n+3){animation-delay:60ms;}
+  .content.enter .bar-fill{transform-origin:left;animation:grow 420ms cubic-bezier(.2,.8,.2,1) 80ms both;}
 
   /* ---------- relief accentué, en-tête en verre, couleurs vivantes ---------- */
   :root:not([data-theme="light"]){--bg:#17181A;--bg-raised:#232528;--bg-sunken:#2A2C30;}
@@ -679,7 +677,7 @@
     --clay:#C42D55; --clay-soft:rgba(230,60,100,.13);
     --caramel:#93600F; --caramel-soft:rgba(240,170,60,.2);
     --action:#141830; --on-action:#FFFFFF; --accent:#4F7DF5;
-    --glass:rgba(255,255,255,.52); --glass-strong:rgba(255,255,255,.74); --glass-line:rgba(255,255,255,.78);
+    --glass:rgba(255,255,255,.56); --glass-strong:rgba(255,255,255,.74); --glass-line:rgba(255,255,255,.78);
     --edge:var(--glass-line); --sheen:transparent;
     --shadow-1:0 10px 30px -14px rgba(40,50,90,.35), inset 0 1px 0 rgba(255,255,255,.85);
     --shadow-2:0 18px 44px -16px rgba(40,50,90,.45), inset 0 1px 0 rgba(255,255,255,.9);
@@ -693,7 +691,7 @@
     --clay:#FF7A9A; --clay-soft:rgba(255,122,154,.14);
     --caramel:#F2C46B; --caramel-soft:rgba(242,196,107,.14);
     --action:#F1F3FF; --on-action:#0E1020; --accent:#7EA2FF;
-    --glass:rgba(22,26,48,.55); --glass-strong:rgba(26,30,58,.84); --glass-line:rgba(255,255,255,.12);
+    --glass:rgba(22,26,48,.6); --glass-strong:rgba(26,30,58,.84); --glass-line:rgba(255,255,255,.12);
     --edge:var(--glass-line); --sheen:transparent;
     --shadow-1:0 12px 32px -14px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.06);
     --shadow-2:0 20px 48px -16px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.08);
@@ -729,12 +727,14 @@
   .content[data-page="dashboard"]{display:block;}
   .content[data-page="dashboard"]>.card,.content[data-page="dashboard"]>.stat-row{margin-bottom:14px;}
   .content.enter>#tx-form-slot{animation:none;}
-  .banner,.backup-banner{max-width:728px;margin:10px auto 0;border-radius:20px;border:1px solid var(--glass-line);background-color:var(--glass);box-shadow:var(--shadow-1);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);}
+  .banner,.backup-banner{max-width:728px;margin:10px auto 0;border-radius:20px;border:1px solid var(--glass-line);background-color:var(--glass);box-shadow:var(--shadow-1);}
   @media(max-width:760px){.banner,.backup-banner{margin-inline:16px;}}
 
   /* cases de verre */
-  .card{background-color:var(--glass);border:1px solid var(--glass-line);border-radius:var(--radius);box-shadow:var(--shadow-1);-webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);}
-  .card .card{box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;}
+  /* pas de flou en direct derrière les cases : le fond est déjà flou, et le
+     recalculer à chaque animation ralentissait les changements d'onglet */
+  .card{background-color:var(--glass);border:1px solid var(--glass-line);border-radius:var(--radius);box-shadow:var(--shadow-1);}
+  .card .card{box-shadow:none;}
   .card-pad,.form-card{padding:20px;}
   .chart-card,.panel{padding:20px;}
   .chart-card h3,.panel h3,.form-card h3{font-size:17px;margin-bottom:14px;}
@@ -6949,7 +6949,9 @@ function applyPendingImport(){
 var motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 var currentTransition = null;
 var transitionQueue = Promise.resolve();
-var animatedActions = new Set(['nav','quick-add','toggle-theme','toggle-account-form','toggle-tx-form','toggle-recurring-form','edit-account','edit-tx','edit-recurring','rec-groupby','toggle-pop-form','edit-pop','pop-add-from-search','pop-suggest-pick','new-tx','new-recurring','new-account','new-pop']);
+/* Changer d'onglet ne passe plus par un fondu de toute la page : seul le
+   contenu apparaît, en un éclair (plus rapide sur iPhone avec les cases de verre). */
+var animatedActions = new Set(['quick-add','toggle-theme','toggle-account-form','toggle-tx-form','toggle-recurring-form','edit-account','edit-tx','edit-recurring','rec-groupby','toggle-pop-form','edit-pop','pop-add-from-search','pop-suggest-pick','new-tx','new-recurring','new-account','new-pop']);
 
 var startupAnimation = null;
 
