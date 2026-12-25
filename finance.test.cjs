@@ -132,9 +132,9 @@ test('catalogue finds Pops by number, number plus name, and barcode',()=>{
 });
 test('a shared number alone does not mark another licence’s Pop as owned',()=>{
  const c=setup();c.state.pops=[{id:'p',number:'1362',name:'Deadpool',series:'Deadpool & Wolverine',status:'owned',updatedAt:1}];
- assert.equal(c.suggestionOwned({number:'1362',name:'Deadpool',series:'Deadpool & Wolverine'}),true);
- assert.equal(c.suggestionOwned({number:'1362',name:'Ariel',series:'The Little Mermaid Live Action'}),false);
- assert.equal(c.suggestionOwned({number:'',name:'deadpool',series:''}),true);
+ assert.equal(!!c.suggestionPop({number:'1362',name:'Deadpool',series:'Deadpool & Wolverine'}),true);
+ assert.equal(!!c.suggestionPop({number:'1362',name:'Ariel',series:'The Little Mermaid Live Action'}),false);
+ assert.equal(!!c.suggestionPop({number:'',name:'deadpool',series:''}),true);
 });
 test('a device with an outdated copy of a rule cannot debit it early: occurrences are realigned on the current rule',()=>{
  const c=setup();const D=Date.parse;
@@ -911,4 +911,32 @@ test('shopping sub-lists: one level, totals include them, duplicated and deleted
 });
 test('shopping aisles know common cheese brands',()=>{
  const c=setup();for(const t of ['Boursin','Kiri','Babybel','Feta','Mascarpone','Fromage râpé']) assert.equal(c.shopRayon(t).key,'frais',t);
+});
+test('budgets: a monthly cap per category, orange from 80 %, red over 100 %, synced with their own timestamps',()=>{
+ const c=setup();
+ c.state.transactions=[tx({id:'r1',amount:170,category:'Restaurant',date:'2026-09-10'}),tx({id:'r2',amount:30,category:'Restaurant',date:'2026-08-10'}),
+  tx({id:'c1',amount:260,category:'Courses',date:'2026-09-12'}),tx({id:'l1',amount:20,category:'Loisirs',date:'2026-09-05'})];
+ assert.equal(c.setBudget('Restaurant','200'),true);assert.equal(c.setBudget('Courses',250),true);assert.equal(c.setBudget('Loisirs','100,5'),true);
+ assert.equal(c.setBudget('Restaurant',200),false,'unchanged');
+ const st=plain(c.budgetStatus('2026-09'));
+ assert.deepEqual(st.map(b=>[b.cat,b.spent,b.pct,b.level]),[['Courses',260,104,'over'],['Restaurant',170,85,'warn'],['Loisirs',20,20,'ok']]);
+ assert.equal(st[1].left,30);assert.equal(st[0].left,-10);
+ assert.equal(c.setBudget('Loisirs',''),true,'empty removes it');assert.equal(c.state.budget.targets.Loisirs,undefined);assert.ok(c.state.budget.ts.Loisirs>0);
+ assert.match(c.budgetCardHTML(),/Dépassé de 10,00/);
+ // another device changes Restaurant later: its value wins
+ const remote=plain(c.dataPayload());remote.budget.targets.Restaurant=300;remote.budget.ts.Restaurant=c.state.budget.ts.Restaurant+1000;
+ c.mergeRemoteIntoState(remote);assert.equal(c.state.budget.targets.Restaurant,300);
+ assert.ok(!c.budgetCategories().includes('À classer'));
+});
+test('shopping: share text by aisle with sub-lists, and habitual items come back as shortcuts',()=>{
+ const c=setup();let n=0;c.genId=()=> 'h'+(++n);
+ const ny=c.createShopList('Nouvel an','🥂');c.addShopListItem(ny.id,'Champagne');
+ const sub=c.createShopList('Feuilleté boursin','🧀','',ny.id);c.addShopListItem(sub.id,'Boursin');c.addShopListItem(sub.id,'Pâte feuilletée');
+ c.toggleShopItem(c.shopItemsOf(ny.id)[0].id,'2026-12-30');
+ assert.equal(c.shopShareText(ny.id),'🥂 Nouvel an\n\n🧀 Frais\n• Boursin (Feuilleté boursin)\n• Pâte feuilletée (Feuilleté boursin)','only what is left, by aisle, with the sub-list');
+ assert.match(c.shopShareText(c.createShopList('Vide','🛒').id),/Rien à acheter/);
+ c.recordShopBought('Lait','2026-12-01');c.recordShopBought('lait','2026-12-08');c.recordShopBought('Pain','2026-12-08');
+ c.recordShopBought('Pain','2026-12-09');c.recordShopBought('Pain','2026-12-10');c.recordShopBought('Café','2026-12-10');
+ assert.deepEqual(plain(c.shopHabituals(ny.id)),['Pain','lait'],'bought at least twice, most often first');
+ c.addShopListItem(ny.id,'Pain');assert.deepEqual(plain(c.shopHabituals(ny.id)),['lait'],'not shown when already on the list');
 });

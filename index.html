@@ -104,8 +104,6 @@
   .hero-acc .hero-label{display:flex;align-items:center;gap:8px;}
   .hero-acc .hero-label .dot{width:8px;height:8px;border-radius:50%;flex:none;}
   .hero-acc .hero-value{margin:10px 0 8px;}
-  .hero-accounts{display:flex;flex-wrap:wrap;gap:12px 24px;padding-top:20px;margin-top:12px;border-top:1px solid var(--line);}
-  .acc-pill{display:flex;align-items:center;gap:7px;font-size:12px;}
   .dot{width:7px;height:7px;border-radius:50%;flex:none;}
   .stat-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px;}
   .stat-tile{padding:24px;}
@@ -238,8 +236,6 @@
   .pop-suggest .pop-photo{width:100%;}
   .pop-suggest .pop-name{font-size:13px;}
   .pop-source{font:9px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);}
-  .pop-suggest-add{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font:10px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--forest);}
-  .pop-suggest-add svg{width:12px;height:12px;}
   .pop-suggest-note{margin:10px 0 0;}
   .pop-suggest{cursor:default;}
   .pop-suggest-main{display:flex;flex-direction:column;min-width:0;padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;}
@@ -483,6 +479,23 @@
   .shop-sub-btn{width:100%;justify-content:center;}
   .shop-sub-new{margin-bottom:0;}
   .shop-all-note{margin:0 0 10px;}
+  .shop-nav-actions{display:flex;gap:8px;flex-wrap:wrap;}
+  .shop-habits{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-4px 0 14px;}
+  .shop-habit{border:1px solid var(--line);cursor:pointer;}
+  .budget-card{padding:18px 20px;margin-bottom:16px;grid-column:1/-1;}
+  .budget-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+  .budget-head h3{margin:0 0 6px;}
+  .budget-card .budget-row{padding:10px 0;margin:0;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:stretch;gap:6px;grid-template-columns:none;}
+  .budget-card .budget-row>*{grid-column:auto;}
+  .budget-top{display:flex;justify-content:space-between;gap:10px;align-items:center;}
+  .budget-track{height:7px;border-radius:8px;}
+  .budget-track .bar-fill{background:var(--forest);border-radius:8px;}
+  .budget-row.warn .bar-fill{background:var(--caramel);}
+  .budget-row.over .bar-fill{background:var(--clay);}
+  .budget-row.over .faint{color:var(--clay);}
+  .budget-edit-row{display:grid;grid-template-columns:minmax(0,1fr) 110px auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);}
+  .budget-edit-row label{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere;}
+  .budget-edit-row input{min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-sunken);color:var(--ink);font-size:16px;text-align:right;}
   .shop-offline{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--bg-sunken);color:var(--ink-soft);}
   .todo-views{flex-wrap:wrap;}
   .owed-hero{padding:24px;margin-bottom:16px;}
@@ -574,7 +587,7 @@
     .rec-summary{padding:24px;gap:20px 32px;}.rec-group{padding-inline:18px;}.banner,.backup-banner{margin-inline:20px;}.backup-actions{flex-wrap:wrap;width:100%;}.backup-actions>.btn{flex:1;}.form-card,.card-pad{padding:20px;}.bar-row{grid-template-columns:minmax(65px,1fr) minmax(40px,1fr) auto;gap:8px;}
   }
   @media(max-width:480px){.pop-suggest-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pop-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pop-body{padding:10px 12px 2px;}.pop-name{font-size:13px;}.pop-actions{padding:8px;gap:4px;}.pop-actions .icon-btn{width:40px;height:40px;}}
-  @media(max-width:480px){.sync-chip{max-width:92px;font-size:9px;}.brand{gap:10px;}.brand-name{white-space:nowrap;font-size:11px;}.brand-subtitle{display:none;}.stat-row{grid-template-columns:1fr;}.stat-tile{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;gap:12px;}.stat-value{margin:0;}.hero-accounts{flex-direction:column;}.chart-card,.panel{padding:20px;}.rec-group-head{align-items:center;}.rec-group-name{overflow-wrap:anywhere;}.acc-balance{font-size:26px;}}
+  @media(max-width:480px){.sync-chip{max-width:92px;font-size:9px;}.brand{gap:10px;}.brand-name{white-space:nowrap;font-size:11px;}.brand-subtitle{display:none;}.stat-row{grid-template-columns:1fr;}.stat-tile{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;gap:12px;}.stat-value{margin:0;}.chart-card,.panel{padding:20px;}.rec-group-head{align-items:center;}.rec-group-name{overflow-wrap:anywhere;}.acc-balance{font-size:26px;}}
   @media(max-width:480px){
     .content[data-page="dashboard"] .table-wrap table,.content[data-page="dashboard"] .table-wrap tbody{display:block;}
     .content[data-page="dashboard"] .table-wrap tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:16px 0;border-bottom:1px solid var(--line);}
@@ -667,9 +680,6 @@
   .main{background:radial-gradient(90% 60% at 100% 0%,color-mix(in srgb,var(--forest) 7%,transparent),transparent 60%),linear-gradient(180deg,var(--bg),var(--bg));}
   .sidebar{background:color-mix(in srgb,var(--bg) 72%,transparent);-webkit-backdrop-filter:saturate(1.5) blur(16px);backdrop-filter:saturate(1.5) blur(16px);border-bottom-color:var(--edge);}
   .account-card{background-image:radial-gradient(130% 90% at 0% 0%,color-mix(in srgb,var(--acc,var(--forest)) 22%,transparent),transparent 60%),linear-gradient(180deg,var(--sheen),transparent 70%);}
-  .hero-accounts{gap:8px;}
-  .acc-pill.acc-total{background:transparent;border-style:dashed;border-color:var(--edge);color:var(--ink-soft);}
-  .acc-pill{padding:6px 10px;border-radius:999px;background:color-mix(in srgb,var(--acc,var(--forest)) 16%,transparent);border:1px solid color-mix(in srgb,var(--acc,var(--forest)) 30%,transparent);}
   .cat-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:11px;font-size:16px;line-height:1;font-weight:800;color:hsl(var(--h) 55% 72%);background:hsl(var(--h) 45% 50% / .16);box-shadow:inset 0 0 0 1px hsl(var(--h) 45% 60% / .18);}
   :root[data-theme="light"] .cat-ico{color:hsl(var(--h) 50% 35%);background:hsl(var(--h) 55% 50% / .12);}
   .tx-card{grid-template-columns:auto minmax(0,1fr) auto;align-items:start;}
@@ -733,7 +743,6 @@
       linear-gradient(150deg,#7E121D,#3B0E14 55%,#034F1B);color:#FBF5E2;}
   :root[data-festive] .hero *{color:inherit;}
   :root[data-festive] .hero{--line:rgba(206,172,92,.55);}
-  :root[data-festive] .hero .acc-pill{background:rgba(230,220,177,.14);border-color:rgba(230,220,177,.35);}
   :root[data-festive] h1::after{color:#BD3634;}
   :root[data-festive]:not([data-theme="light"]) .btn-primary,
   :root[data-festive][data-theme="light"] .btn-primary{background:linear-gradient(180deg,#CF4542,#BD3634 45%,#7E121D);border-color:#7E121D;color:#FFF7E8;}
@@ -3228,7 +3237,8 @@ function renderShoppingPage(){
     var parent = shopParentOf(list), subs = parent ? [] : childShopLists(list.id);
     var st = shopStats(list.id), tree = shopTreeIds(list.id), its = (state.shopItems||[]).filter(function(i){ return tree.indexOf(i.listId)!==-1; });
     html += '<div class="shop-nav"><button class="btn btn-ghost btn-sm" data-act="shop-open" data-id="'+(parent ? parent.id : '')+'">‹ '+(parent ? escapeHtml(parent.emoji+' '+parent.name) : 'Toutes les listes')+'</button>'+
-      '<button class="btn btn-ghost btn-sm" data-act="shop-edit" aria-expanded="'+(!!state.shopEdit)+'">✏️ Modifier</button></div>';
+      '<span class="shop-nav-actions"><button class="btn btn-ghost btn-sm" data-act="shop-share" data-id="'+list.id+'">📤 Partager</button>'+
+      '<button class="btn btn-ghost btn-sm" data-act="shop-edit" aria-expanded="'+(!!state.shopEdit)+'">✏️ Modifier</button></span></div>';
     if(state.shopEdit){
       var dk = 'shop-del:'+list.id;
       html += '<form class="card form-card" id="shop-edit-form" data-id="'+list.id+'"><h3>Modifier la '+(parent?'sous-liste':'liste')+'</h3>'+
@@ -3252,6 +3262,7 @@ function renderShoppingPage(){
       html += '</div>';
     }
     html += shopAddFormHTML(list.id, subs.length ? 'Ajouter à « '+list.name+' »…' : 'Ajouter un article…');
+    html += shopHabitsHTML(list.id);
     html += shopOfflineHTML();
     if(subs.length && its.some(function(i){ return !i.done; })) html += '<p class="faint small shop-all-note">Tout « '+escapeHtml(list.name)+' », sous-listes comprises, rangé par rayon :</p>';
     var lg = shopGroups(its); lg.forEach(function(g){ g.withList = list.id; });
@@ -3318,6 +3329,105 @@ function renderTodosPage(){
 function readTodoForm(form){
   var fd = new FormData(form);
   return {title:fd.get('title'), due:String(fd.get('due')||''), list:fd.get('list'), repeat:String(fd.get('repeat')||''), prio:fd.get('prio')==='on', note:fd.get('note')};
+}
+
+/* ---------- budgets par catégorie ----------
+   Un plafond mensuel par catégorie de dépense, synchronisé (le budget garde
+   l'heure de chaque modification pour la fusion entre appareils). Orange à
+   80 %, rouge au-delà de 100 %. */
+function setBudget(cat, amount){
+  cat = String(cat||'').replace(/\s+/g,' ').trim().slice(0,60);
+  if(!cat) return false;
+  var a = Math.round(Number(String(amount==null?'':amount).replace(',','.'))*100)/100;
+  state.budget = state.budget || {targets:{}, ts:{}};
+  state.budget.targets = state.budget.targets || {}; state.budget.ts = state.budget.ts || {};
+  var before = state.budget.targets[cat] || 0;
+  if(a>0 && isFinite(a) && a<1e7) state.budget.targets[cat] = a; else delete state.budget.targets[cat];
+  if((state.budget.targets[cat]||0)===before) return false;
+  state.budget.ts[cat] = now();
+  return true;
+}
+function budgetStatus(mk){
+  mk = mk || currentMonthKey();
+  var spend = categorySpend(mk), targets = (state.budget && state.budget.targets) || {};
+  return Object.keys(targets).filter(function(c){ return targets[c]>0; }).map(function(c){
+    var spent = Math.round((spend[c]||0)*100)/100, b = targets[c], pct = Math.round(spent/b*100);
+    return {cat:c, budget:b, spent:spent, left:Math.round((b-spent)*100)/100, pct:pct, level:pct>=100 ? 'over' : (pct>=80 ? 'warn' : 'ok')};
+  }).sort(function(a,b){ return b.pct-a.pct || a.cat.localeCompare(b.cat,'fr'); });
+}
+function budgetCategories(){
+  return allExpenseCategories().filter(function(c){ return c!==UNSORTED && c!=='Virement interne'; });
+}
+function budgetCardHTML(){
+  var mk = currentMonthKey(), month = monthLabel(mk).split(' ')[0].toLowerCase();
+  if(state.budgetEdit){
+    var targets = (state.budget && state.budget.targets) || {};
+    return '<form class="card budget-card" id="budget-form"><h3>Budgets par mois</h3>'+
+      '<p class="faint small" style="margin:0 0 12px;">Un plafond par catégorie. Laisse vide pour ne pas en mettre.</p>'+
+      budgetCategories().map(function(c, i){
+        return '<div class="budget-edit-row"><label for="bud-'+i+'">'+catIcon(c)+escapeHtml(c)+'</label>'+
+          '<input id="bud-'+i+'" type="number" inputmode="decimal" step="1" min="0" name="b:'+escapeHtml(c)+'" value="'+(targets[c] ? targets[c] : '')+'" placeholder="—"><span class="faint">€</span></div>';
+      }).join('')+
+      '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Enregistrer</button><button type="button" class="btn btn-ghost btn-sm" data-act="budget-edit">Annuler</button></div></form>';
+  }
+  var st = budgetStatus(mk);
+  if(!st.length) return '';
+  return '<div class="card budget-card"><div class="budget-head"><h3>Budgets de '+escapeHtml(month)+'</h3><button class="btn btn-ghost btn-sm" data-act="budget-edit">Modifier</button></div>'+
+    st.map(function(b){
+      return '<div class="budget-row '+b.level+'"><div class="budget-top"><span class="bar-label">'+catIcon(b.cat)+escapeHtml(b.cat)+'</span>'+
+        '<span class="mono small">'+fmtMoney(b.spent)+' / '+fmtMoney(b.budget)+'</span></div>'+
+        '<div class="bar-track budget-track"><div class="bar-fill" style="width:'+Math.min(100, b.pct)+'%"></div></div>'+
+        '<span class="faint small">'+(b.left>=0 ? 'Reste '+fmtMoney(b.left)+' · '+b.pct+' %' : 'Dépassé de '+fmtMoney(-b.left)+' · '+b.pct+' %')+'</span></div>';
+    }).join('')+'</div>';
+}
+
+/* ---------- partager une liste de courses ----------
+   Le texte de la liste (ce qui reste à acheter, par rayon) part par la feuille
+   de partage de l'iPhone (Messages, WhatsApp…), sinon il est copié. */
+function shopShareText(listId){
+  var l = shopListById(listId);
+  if(!l) return '';
+  var tree = shopTreeIds(listId), items = (state.shopItems||[]).filter(function(i){ return tree.indexOf(i.listId)!==-1 && !i.done; });
+  var lines = [l.emoji+' '+l.name];
+  if(!items.length) lines.push('', 'Rien à acheter pour l’instant.');
+  shopGroups(items).forEach(function(g){
+    lines.push('', g.label);
+    g.items.forEach(function(i){ var sub = i.listId!==listId ? shopListById(i.listId) : null; lines.push('• '+i.title+(sub ? ' ('+sub.name+')' : '')); });
+  });
+  return lines.join('\n');
+}
+function shareShopList(listId){
+  var text = shopShareText(listId), l = shopListById(listId);
+  if(!text) return;
+  if(navigator.share){ navigator.share({title:l.name, text:text}).catch(function(){}); return; }
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(function(){ showToast('Liste copiée : colle-la dans un message.'); }, function(){ showToast('Copie impossible sur cet appareil.', true); }); return; }
+  showToast('Partage indisponible sur cet appareil.', true);
+}
+
+/* ---------- articles habituels ----------
+   Chaque article coché (acheté) est compté, sur cet appareil. Ceux achetés
+   au moins deux fois reviennent en raccourcis pour les remettre sur une liste. */
+function recordShopBought(title, day){
+  var k = normalizeSearch(title);
+  if(!k) return;
+  var h = state.shopHistory || (state.shopHistory = {});
+  var e = h[k] || {t:title, n:0, d:''};
+  e.t = title; e.n++; e.d = day || todayStr(); h[k] = e;
+  var keys = Object.keys(h);
+  if(keys.length>300){ keys.sort(function(a,b){ return (h[a].n-h[b].n) || (h[a].d<h[b].d?-1:1); }).slice(0, keys.length-300).forEach(function(x){ delete h[x]; }); }
+}
+function shopHabituals(listId, limit){
+  var h = state.shopHistory || {}, tree = shopTreeIds(listId);
+  var have = (state.shopItems||[]).filter(function(i){ return tree.indexOf(i.listId)!==-1 && !i.done; }).map(function(i){ return normalizeSearch(i.title); });
+  return Object.keys(h).filter(function(k){ return h[k].n>=2 && have.indexOf(k)===-1; })
+    .sort(function(a,b){ return (h[b].n-h[a].n) || (h[a].d<h[b].d?1:-1); }).slice(0, limit||10).map(function(k){ return h[k].t; });
+}
+function shopHabitsHTML(listId){
+  var hab = shopHabituals(listId, 10);
+  if(!hab.length) return '';
+  return '<div class="shop-habits"><span class="faint small">Habituels :</span> '+hab.map(function(t){
+    return '<button class="todo-chip shop-habit" data-act="shop-habit" data-list="'+listId+'" data-title="'+escapeHtml(t)+'">＋ '+escapeHtml(t)+'</button>';
+  }).join(' ')+'</div>';
 }
 
 /* ---------- rappels dans le Calendrier ----------
@@ -3722,6 +3832,7 @@ function renderDashboard(){
     '<div class="card stat-tile expense"><div class="hero-label">Dépenses ce mois-ci</div><div class="stat-value mono">-'+fmtMoney(expense)+'</div></div>'+
   '</div>';
 
+  html += budgetCardHTML();
   html += inboxWaitingBannerHTML();
   html += unsortedBannerHTML(false);
   html += duplicatesBannerHTML();
@@ -3733,7 +3844,7 @@ function renderDashboard(){
   html += forecastHTML();
   html += '<div class="card chart-card"><h3>Évolution du solde — 6 derniers mois</h3>'+trendChartSVG()+'</div>';
 
-  html += '<div class="card panel"><h3>Dépenses par catégorie</h3>'+
+  html += '<div class="card panel"><div class="budget-head"><h3>Dépenses par catégorie</h3>'+(budgetStatus(mk).length || state.budgetEdit ? '' : '<button class="btn btn-ghost btn-sm" data-act="budget-edit">🎯 Fixer des budgets</button>')+'</div>'+
     (catEntries.length ? catEntries.map(function(e){
       var pct = Math.max(4, Math.round(e[1]/maxCat*100));
       return '<div class="bar-row"><span class="faint bar-label">'+catIcon(e[0])+escapeHtml(e[0])+'</span><div class="bar-track"><div class="bar-fill" style="width:'+pct+'%;background:var(--clay)"></div></div><span class="amt mono">'+fmtMoney(e[1])+'</span></div>';
@@ -5389,7 +5500,6 @@ function suggestionPop(r){
   }) || null;
   return state.pops.find(function(p){ return normalizeSearch(p.name)===n; }) || null;
 }
-function suggestionOwned(r){ return !!suggestionPop(r); }
 /* Ajout en un toucher depuis une suggestion : « Je l'ai » ou « Je la cherche ».
    Une Pop déjà dans la liste change seulement de statut (une recherchée qu'on
    vient d'acheter passe dans la collection). Sans numéro (annonce eBay), on
@@ -5876,6 +5986,7 @@ function loadUiPrefs(){
       state.funkodex = u.funkodex===true;
       if(['grid','licence','showcase'].indexOf(u.popView)!==-1) state.popView = u.popView;
       if(u.todoView==='list' || u.todoView==='date') state.todoView = u.todoView;
+      if(u.shopHistory && typeof u.shopHistory==='object' && !Array.isArray(u.shopHistory)){ state.shopHistory = {}; Object.keys(u.shopHistory).slice(0,300).forEach(function(k){ var e = u.shopHistory[k]; if(e && typeof e.t==='string' && Number.isInteger(e.n)) state.shopHistory[k] = {t:e.t.slice(0,200), n:e.n, d:String(e.d||'')}; }); }
       if(Array.isArray(u.shopStoreOff)) state.shopStoreOff = u.shopStoreOff.filter(function(k){ return typeof k==='string'; }).slice(0,200);
       if(u.popOpen && typeof u.popOpen==='object') state.popOpen = u.popOpen;
       if(u.funkodexInfo && typeof u.funkodexInfo==='object') state.funkodexInfo = u.funkodexInfo;
@@ -5933,7 +6044,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, dupIgnored:state.dupIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, todoView:state.todoView, shopStoreOff:state.shopStoreOff, popOpen:state.popOpen})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, dupIgnored:state.dupIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, todoView:state.todoView, shopStoreOff:state.shopStoreOff, shopHistory:state.shopHistory, popOpen:state.popOpen})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -6782,9 +6893,12 @@ function handleAction(btn, act){
   else if(act==='todo-view'){ state.todoView = btn.getAttribute('data-view')==='list' ? 'list' : 'date'; state.todoEdit = null; saveUiPrefs(); renderTodosPage(); }
   else if(act==='shop-open'){ state.shopOpen = btn.getAttribute('data-id') || null; state.shopEdit = false; state.shopSubForm = null; renderShoppingPage(); window.scrollTo(0,0); }
   else if(act==='shop-new-list'){ if(state.page!=='shopping') navigateTo('shopping'); state.shopOpen = null; renderShoppingPage(); var nn = document.getElementById('shop-new-name'); if(nn){ nn.focus(); if(nn.scrollIntoView) nn.scrollIntoView({block:'center'}); } }
-  else if(act==='shop-toggle'){ var si = (state.shopItems||[]).find(function(x){ return x.id===btn.getAttribute('data-id'); }), wasIn = si && si.done; if(toggleShopItem(btn.getAttribute('data-id')) && !wasIn) showToast('Dans le panier 🧺'); renderShoppingPage(); }
+  else if(act==='shop-toggle'){ var si = (state.shopItems||[]).find(function(x){ return x.id===btn.getAttribute('data-id'); }), wasIn = si && si.done; if(toggleShopItem(btn.getAttribute('data-id')) && !wasIn){ recordShopBought(si.title); saveUiPrefs(); showToast('Dans le panier 🧺'); } renderShoppingPage(); }
   else if(act==='shop-fold'){ var sk = btn.getAttribute('data-key'); state.shopFold = state.shopFold||{}; if(state.shopFold[sk]) delete state.shopFold[sk]; else state.shopFold[sk] = 1; renderShoppingPage(); }
   else if(act==='shop-sub-form'){ state.shopSubForm = btn.getAttribute('data-id') || null; renderShoppingPage(); }
+  else if(act==='shop-share'){ shareShopList(btn.getAttribute('data-id')); }
+  else if(act==='shop-habit'){ var hr = addShopListItem(btn.getAttribute('data-list'), btn.getAttribute('data-title')); if(hr==='added' || hr==='back') showToast('« '+btn.getAttribute('data-title')+' » ajouté.'); renderShoppingPage(); }
+  else if(act==='budget-edit'){ state.budgetEdit = !state.budgetEdit; renderPageShell(); if(state.budgetEdit){ var bf = document.getElementById('budget-form'); if(bf && bf.scrollIntoView) bf.scrollIntoView({block:'start'}); } }
   else if(act==='shop-edit'){ state.shopEdit = !state.shopEdit; renderShoppingPage(); }
   else if(act==='shop-store-toggle'){ var sid = btn.getAttribute('data-id'), offL = (state.shopStoreOff||[]).slice(), at = offL.indexOf(sid); if(at===-1) offL.push(sid); else offL.splice(at,1); state.shopStoreOff = offL; saveUiPrefs(); renderShoppingPage(); }
   else if(act==='shop-restock'){ var nr = restockShopList(btn.getAttribute('data-id')); if(nr) showToast(nr+' article'+(nr>1?'s':'')+' remis à acheter.'); renderShoppingPage(); }
@@ -7033,6 +7147,14 @@ document.addEventListener('submit', function(e){
     var nf = new FormData(form), nl = createShopList(nf.get('name'), String(nf.get('emoji')||''), String(nf.get('from')||''));
     if(!nl){ showToast('Donne un nom à la liste.', true); return; }
     state.shopOpen = nl.id; state.shopFocus = true; renderShoppingPage(); window.scrollTo(0,0);
+    return;
+  }
+  if(form.id==='budget-form'){
+    e.preventDefault();
+    var changed = 0;
+    Array.prototype.forEach.call(form.querySelectorAll('input[name^="b:"]'), function(inp){ if(setBudget(inp.name.slice(2), inp.value)) changed++; });
+    if(changed) persist();
+    state.budgetEdit = false; showToast(changed ? 'Budgets enregistrés.' : 'Aucun changement.'); renderPageShell();
     return;
   }
   if(form.id==='shop-sub-form'){
