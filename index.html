@@ -450,6 +450,32 @@
   .dup-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
   .dup-banner{border-left-color:var(--caramel);}
   .shop-basket .todo-group-head{cursor:default;}
+  .shop-basket-foot{gap:8px;flex-wrap:wrap;}
+  .shop-store-btn{width:100%;justify-content:center;margin-bottom:14px;white-space:normal;}
+  .shop-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;padding:16px 18px;margin-bottom:12px;text-align:left;color:var(--ink);font:inherit;cursor:pointer;}
+  .shop-card-ico{font-size:30px;line-height:1;}
+  .shop-card-main{display:flex;flex-direction:column;gap:6px;min-width:0;}
+  .shop-card-main strong{font-size:16px;overflow-wrap:anywhere;}
+  .shop-bar{display:block;height:5px;}
+  .shop-bar{border-radius:8px;}
+  .shop-bar .bar-fill{display:block;height:100%;background:var(--forest);border-radius:8px;}
+  .shop-card-chev{font-size:18px;}
+  .shop-new{padding:16px 18px;}
+  .shop-new strong{display:block;margin-bottom:10px;}
+  .shop-emojis{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;}
+  .shop-emoji input{position:absolute;opacity:0;pointer-events:none;}
+  .shop-emoji span{display:block;font-size:22px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);cursor:pointer;}
+  .shop-emoji input:checked+span{background:var(--bg-sunken);outline:2px solid var(--forest);}
+  .shop-emoji input:focus-visible+span{outline:2px solid var(--ink);}
+  .shop-from{margin:0;}
+  .shop-nav{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;}
+  .shop-head{display:flex;align-items:center;gap:14px;padding:16px 18px;margin-bottom:14px;}
+  .shop-head-ico{font-size:40px;line-height:1;}
+  .shop-head strong{display:block;font-size:20px;overflow-wrap:anywhere;}
+  .shop-include{padding:12px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+  .shop-inc{border:1px solid var(--line);cursor:pointer;opacity:.55;}
+  .shop-inc.on{opacity:1;}
+  .shop-row-static{cursor:default;}
   .shop-offline{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--bg-sunken);color:var(--ink-soft);}
   .todo-views{flex-wrap:wrap;}
   .owed-hero{padding:24px;margin-bottom:16px;}
@@ -813,6 +839,7 @@ var NAV = [
   {id:'loans', label:'Crédits', icon:'bank'},
   {id:'owed', label:'Ce que je dois', icon:'heart'},
   {id:'todos', label:'To do list', icon:'check'},
+  {id:'shopping', label:'Listes de courses', icon:'cart'},
   {id:'pops', label:'Collection Pop', icon:'star'},
   {id:'settings', label:'Réglages', icon:'gear'}
 ];
@@ -835,6 +862,7 @@ function icon(name){
     gear:'<circle cx="12" cy="12" r="3.1"/><path d="M19.4 14.5a1.5 1.5 0 0 0 .3 1.7l.1.1a1.8 1.8 0 1 1-2.6 2.6l-.1-.1a1.5 1.5 0 0 0-1.7-.3 1.5 1.5 0 0 0-.9 1.4v.2a1.8 1.8 0 1 1-3.6 0v-.1a1.5 1.5 0 0 0-1-1.4 1.5 1.5 0 0 0-1.7.3l-.1.1a1.8 1.8 0 1 1-2.6-2.6l.1-.1a1.5 1.5 0 0 0 .3-1.7 1.5 1.5 0 0 0-1.4-.9h-.2a1.8 1.8 0 1 1 0-3.6h.1a1.5 1.5 0 0 0 1.4-1 1.5 1.5 0 0 0-.3-1.7l-.1-.1a1.8 1.8 0 1 1 2.6-2.6l.1.1a1.5 1.5 0 0 0 1.7.3h.1a1.5 1.5 0 0 0 .9-1.4v-.2a1.8 1.8 0 1 1 3.6 0v.1a1.5 1.5 0 0 0 .9 1.4 1.5 1.5 0 0 0 1.7-.3l.1-.1a1.8 1.8 0 1 1 2.6 2.6l-.1.1a1.5 1.5 0 0 0-.3 1.7v.1a1.5 1.5 0 0 0 1.4.9h.2a1.8 1.8 0 1 1 0 3.6h-.1a1.5 1.5 0 0 0-1.4.9Z"/>',
     cloud:'<path d="M17.5 18.5H7a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6 3.7 3.7 0 0 1-.4 7.4Z"/>',
     check:'<path d="M4.5 12.5l5 5 10-11"/>',
+    cart:'<path d="M3 4h2.2l2.3 11h10.2l2.1-8H6.4"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>',
     menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
     close:'<path d="M6 6l12 12M18 6 6 18"/>',
     star:'<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8L12 3.5Z"/>',
@@ -857,11 +885,13 @@ var state = {
   pops:[],             /* collection de figurines Funko Pop, sans lien avec les comptes */
   debts:[],            /* ce que je dois à ma compagne : avances (debt) et remboursements (repay) */
   todos:[],            /* la to do list : tâches, avec date, liste, priorité, répétition */
+  shopLists:[],        /* listes de courses : nom et emoji */
+  shopItems:[],        /* articles des listes de courses */
   loans:[],            /* crédits : échéancier importé ou calculé */
   budget:{targets:{}, updatedAt:0},
   /* Ce qui a été supprimé, et quand. Sans cette trace, une suppression faite
      sur un appareil serait ressuscitée par l'autre à la fusion suivante. */
-  tombstones:{accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}, todos:{}},
+  tombstones:{accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}, todos:{}, shopLists:{}, shopItems:{}},
   meta:{lastExportAt:null, snoozeUntil:null},
   loaded:false,
   storageAvailable:true,
@@ -907,7 +937,7 @@ var syncTimer = null;
 function now(){ return Date.now(); }
 function stamp(rec){ rec.updatedAt = now(); return rec; }
 function tombs(kind){
-  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}, todos:{}};
+  if(!state.tombstones) state.tombstones = {accounts:{}, transactions:{}, recurring:{}, pops:{}, debts:{}, loans:{}, todos:{}, shopLists:{}, shopItems:{}};
   if(!state.tombstones[kind]) state.tombstones[kind] = {};
   return state.tombstones[kind];
 }
@@ -1017,7 +1047,7 @@ function validatePayload(input, checkReferences){
      sauvegarde ou dans la synchro, sont simplement ignorées */
   delete data.charges;
   if(object(data.tombstones)) delete data.tombstones.charges;
-  ['accounts','transactions','recurring','pops','debts','loans','todos'].forEach(function(kind){
+  ['accounts','transactions','recurring','pops','debts','loans','todos','shopLists','shopItems'].forEach(function(kind){
     if(data[kind]===undefined && kind!=='accounts' && kind!=='transactions') data[kind]=[];
     if(!Array.isArray(data[kind])) fail('collection '+kind+' absente ou incorrecte.');
     var seen=new Set();
@@ -1059,6 +1089,8 @@ function validatePayload(input, checkReferences){
     if(!text(t.title)||!t.title.trim()||t.title.length>300||(t.note!==undefined&&(!text(t.note)||t.note.length>2000))||(t.list!==undefined&&(!text(t.list)||t.list.length>60))) fail('tâche incorrecte.');
     if((t.due!==undefined&&!validDate(t.due))||(t.done!==undefined&&!validDate(t.done))||(t.prio!==undefined&&typeof t.prio!=='boolean')||(t.repeat!==undefined&&TODO_REPEATS.indexOf(t.repeat)===-1)) fail('tâche incorrecte.');
   });
+  data.shopLists.forEach(function(l){ if(!text(l.name)||!l.name.trim()||l.name.length>60||!text(l.emoji)||l.emoji.length>16) fail('liste de courses incorrecte.'); });
+  data.shopItems.forEach(function(i){ if(!id(i.listId)||!text(i.title)||!i.title.trim()||i.title.length>300||(i.done!==undefined&&!validDate(i.done))) fail('article de courses incorrect.'); });
   data.debts.forEach(function(d){
     if(!['debt','repay'].includes(d.type)||!money(d.amount,true)||!validDate(d.date)||(d.label!==undefined&&!text(d.label))||(d.txId!==undefined&&!id(d.txId))) fail('ligne « ce que je dois » incorrecte.');
   });
@@ -1068,7 +1100,7 @@ function validatePayload(input, checkReferences){
   Object.keys(data.budget.targets).forEach(function(k){if(!money(data.budget.targets[k],false)||data.budget.targets[k]<0) fail('objectif incorrect.');});
   Object.keys(data.budget.ts).forEach(function(k){if(!timestamp(data.budget.ts[k])) fail('horodatage de budget incorrect.');});
   data.tombstones=data.tombstones||{};if(!object(data.tombstones)) fail('suppressions incorrectes.');
-  ['accounts','transactions','recurring','pops','debts','loans','todos'].forEach(function(kind){
+  ['accounts','transactions','recurring','pops','debts','loans','todos','shopLists','shopItems'].forEach(function(kind){
     var tomb=data.tombstones[kind]||{};if(!object(tomb)) fail('suppressions incorrectes.');
     Object.keys(tomb).forEach(function(k){if(!id(k)||!timestamp(tomb[k])) fail('suppression incorrecte.');});data.tombstones[kind]=tomb;
   });
@@ -1114,15 +1146,21 @@ function normalizeState(){
   adoptRecords(state.debts);
   if(!Array.isArray(state.todos)) state.todos = [];
   adoptRecords(state.todos);
+  if(!Array.isArray(state.shopLists)) state.shopLists = [];
+  adoptRecords(state.shopLists);
+  if(!Array.isArray(state.shopItems)) state.shopItems = [];
+  adoptRecords(state.shopItems);
   if(!Array.isArray(state.loans)) state.loans = [];
   adoptRecords(state.loans);
   if(!state.budget) state.budget = {targets:{}};
   if(!state.budget.targets) state.budget.targets = {};
   if(!state.budget.ts) state.budget.ts = {};
   if(!state.tombstones) state.tombstones = {};
-  ['accounts','transactions','recurring','pops','debts','loans','todos'].forEach(function(k){
+  ['accounts','transactions','recurring','pops','debts','loans','todos','shopLists','shopItems'].forEach(function(k){
     if(!state.tombstones[k]) state.tombstones[k] = {};
   });
+  /* anciens articles de la vue Courses → liste 🛒 Courses */
+  return migrateShopTodos();
 }
 function loadState(){
   try{
@@ -1136,13 +1174,16 @@ function loadState(){
       state.pops = parsed.pops || [];
       state.debts = parsed.debts || [];
       state.todos = parsed.todos || [];
+      state.shopLists = parsed.shopLists || [];
+      state.shopItems = parsed.shopItems || [];
       state.loans = parsed.loans || [];
       state.budget = parsed.budget || {targets:{}};
       state.tombstones = parsed.tombstones || null;
       state.meta = parsed.meta || {lastExportAt:null, snoozeUntil:null};
     }
-    normalizeState();
+    var migrated = normalizeState();
     state.storageAvailable = true;
+    if(migrated) persist();
   } catch(err){
     state.storageAvailable = false;
     showStorageBanner();
@@ -1154,7 +1195,7 @@ function dataPayload(){
   return {
     app:'grand-livre', formatVersion:4,
     accounts:state.accounts, transactions:state.transactions, recurring:state.recurring,
-    pops:state.pops, debts:state.debts, loans:state.loans, todos:state.todos, budget:state.budget, tombstones:state.tombstones
+    pops:state.pops, debts:state.debts, loans:state.loans, todos:state.todos, shopLists:state.shopLists, shopItems:state.shopItems, budget:state.budget, tombstones:state.tombstones
   };
 }
 function persist(opts){
@@ -2070,8 +2111,9 @@ function siriSummary(today){
   if(unsorted) parts.push(unsorted+' dépense'+(unsorted>1?'s':'')+' à classer.');
   var tc = todoCounts(today), due = tc.today+tc.overdue;
   if(due) parts.push(due+' tâche'+(due>1?'s':'')+' pour aujourd’hui'+(tc.overdue ? ', dont '+tc.overdue+' en retard' : '')+'.');
-  if(tc.shop) parts.push(tc.shop+' article'+(tc.shop>1?'s':'')+' sur la liste de courses.');
-  data.taches = due; data.courses = tc.shop;
+  var sp = shopPendingCount(), nLists = (state.shopLists||[]).filter(function(l){ return shopStats(l.id).pending; }).length;
+  if(sp) parts.push(sp+' article'+(sp>1?'s':'')+(nLists>1 ? ' sur tes listes de courses.' : ' sur ta liste de courses.'));
+  data.taches = due; data.courses = sp;
   data.phrase = parts.join(' ');
   return data;
 }
@@ -2848,9 +2890,9 @@ function todoGroups(view, today){
 }
 function todoCounts(today){
   today = today || todayStr();
-  var c = {overdue:0, today:0, pending:0, done:0, shop:0, basket:0};
+  var c = {overdue:0, today:0, pending:0, done:0};
   (state.todos||[]).forEach(function(t){
-    if(isShopTodo(t)){ if(t.done) c.basket++; else c.shop++; return; }
+    if(isShopTodo(t)) return;
     if(t.done){ c.done++; return; }
     c.pending++;
     if(t.due && t.due<today) c.overdue++; else if(t.due===today) c.today++;
@@ -2952,83 +2994,261 @@ function shopRayon(title){
   }
   return SHOP_OTHER;
 }
+/* Listes de courses : chaque liste (nom + emoji) a ses articles. Les anciens
+   articles « Courses » de la to do list deviennent la liste 🛒 Courses ; son
+   identifiant fixe évite qu'elle soit créée en double sur deux appareils. */
+var SHOP_EMOJIS = ['🛒','🍕','🥗','🍝','🧀','🥂','🎂','🎄','🏕️','🧼','🍔','🌮','🥩','🐟','🍰','👶','🐾','🏠'];
+var SHOP_DEFAULT_ID = 'courses';
 function isShopTodo(t){ return !!t.list && normalizeSearch(t.list)==='courses'; }
-function shopListName(){
-  var t = (state.todos||[]).find(isShopTodo);
-  return t ? t.list : 'Courses';
+function shopListById(id){ return (state.shopLists||[]).find(function(l){ return l.id===id; }) || null; }
+function shopItemsOf(listId){ return (state.shopItems||[]).filter(function(i){ return i.listId===listId; }); }
+function ensureDefaultShopList(){
+  var l = shopListById(SHOP_DEFAULT_ID);
+  if(l) return l;
+  if(tombs('shopLists')[SHOP_DEFAULT_ID]) delete tombs('shopLists')[SHOP_DEFAULT_ID];
+  l = stamp({id:SHOP_DEFAULT_ID, name:'Courses', emoji:'🛒', createdAt:new Date().toISOString()});
+  state.shopLists.push(l);
+  return l;
 }
-/* Ajoute un article ; s'il est déjà sur la liste on ne le double pas, s'il est
-   dans le panier il revient sur la liste. */
-function addShopItem(title){
+/* Reprise des articles de l'ancienne vue Courses (une seule fois, et sans
+   doublon même si deux appareils la font chacun de leur côté). */
+function migrateShopTodos(){
+  var old = (state.todos||[]).filter(isShopTodo);
+  if(!old.length) return false;
+  ensureDefaultShopList();
+  old.forEach(function(t){
+    if(!state.shopItems.some(function(i){ return i.id===t.id; }) && !tombs('shopItems')[t.id]){
+      var item = {id:t.id, listId:SHOP_DEFAULT_ID, title:t.title, createdAt:t.createdAt || new Date().toISOString()};
+      if(t.done) item.done = t.done;
+      state.shopItems.push(stamp(item));
+    }
+    markDeleted('todos', t.id);
+  });
+  state.todos = state.todos.filter(function(t){ return !isShopTodo(t); });
+  return true;
+}
+function createShopList(name, emoji, fromId){
+  name = cleanTodoText(name, 60);
+  if(!name) return null;
+  var l = stamp({id:genId(), name:name, emoji:SHOP_EMOJIS.indexOf(emoji)!==-1 ? emoji : '🛒', createdAt:new Date().toISOString()});
+  state.shopLists.push(l);
+  if(fromId) shopItemsOf(fromId).forEach(function(i){ state.shopItems.push(stamp({id:genId(), listId:l.id, title:i.title, createdAt:new Date().toISOString()})); });
+  return persist() ? l : null;
+}
+function updateShopList(id, name, emoji){
+  var l = shopListById(id);
+  name = cleanTodoText(name, 60);
+  if(!l || !name) return false;
+  l.name = name;
+  if(SHOP_EMOJIS.indexOf(emoji)!==-1) l.emoji = emoji;
+  stamp(l);
+  return persist();
+}
+function deleteShopList(id){
+  if(!shopListById(id)) return false;
+  shopItemsOf(id).forEach(function(i){ markDeleted('shopItems', i.id); });
+  state.shopItems = state.shopItems.filter(function(i){ return i.listId!==id; });
+  markDeleted('shopLists', id);
+  state.shopLists = state.shopLists.filter(function(l){ return l.id!==id; });
+  return persist();
+}
+/* Ajoute un article ; déjà sur la liste : pas de doublon ; dans le panier : il revient. */
+function addShopListItem(listId, title){
   title = cleanTodoText(title, 200);
   if(!title) return 'empty';
+  if(!shopListById(listId)) return 'error';
   title = title.charAt(0).toUpperCase()+title.slice(1);
-  var key = normalizeSearch(title);
-  var same = (state.todos||[]).filter(function(t){ return isShopTodo(t) && normalizeSearch(t.title)===key; });
-  if(same.some(function(t){ return !t.done; })) return 'already';
-  var inBasket = same.find(function(t){ return t.done; });
+  var key = normalizeSearch(title), same = shopItemsOf(listId).filter(function(i){ return normalizeSearch(i.title)===key; });
+  if(same.some(function(i){ return !i.done; })) return 'already';
+  var inBasket = same.find(function(i){ return i.done; });
   if(inBasket){ delete inBasket.done; stamp(inBasket); return persist() ? 'back' : 'error'; }
-  return createTodo({title:title, list:shopListName()}) ? 'added' : 'error';
+  state.shopItems.push(stamp({id:genId(), listId:listId, title:title, createdAt:new Date().toISOString()}));
+  return persist() ? 'added' : 'error';
 }
-function shopGroups(){
+/* « #courses » dans la to do list : dans la liste 🛒 Courses */
+function addShopItem(title){ ensureDefaultShopList(); return addShopListItem(SHOP_DEFAULT_ID, title); }
+function toggleShopItem(id, today){
+  var i = (state.shopItems||[]).find(function(x){ return x.id===id; });
+  if(!i) return false;
+  if(i.done) delete i.done; else i.done = today || todayStr();
+  stamp(i);
+  return persist();
+}
+function deleteShopItem(id){
+  if(!(state.shopItems||[]).some(function(i){ return i.id===id; })) return false;
+  markDeleted('shopItems', id);
+  state.shopItems = state.shopItems.filter(function(i){ return i.id!==id; });
+  return persist();
+}
+/* Vider le panier d'une liste, ou de toutes les listes du mode magasin */
+function clearShopBasket(listIds){
+  var done = (state.shopItems||[]).filter(function(i){ return i.done && listIds.indexOf(i.listId)!==-1; });
+  if(!done.length) return 0;
+  done.forEach(function(i){ markDeleted('shopItems', i.id); });
+  state.shopItems = state.shopItems.filter(function(i){ return done.indexOf(i)===-1; });
+  persist();
+  return done.length;
+}
+function restockShopList(listId){
+  var n = 0;
+  shopItemsOf(listId).forEach(function(i){ if(i.done){ delete i.done; stamp(i); n++; } });
+  if(n) persist();
+  return n;
+}
+function shopStats(listId){
+  var items = shopItemsOf(listId), done = items.filter(function(i){ return i.done; }).length;
+  return {total:items.length, done:done, pending:items.length-done};
+}
+function shopPendingCount(){ return (state.shopItems||[]).filter(function(i){ return !i.done; }).length; }
+function storeListIds(){
+  var off = state.shopStoreOff || [];
+  return (state.shopLists||[]).filter(function(l){ return off.indexOf(l.id)===-1; }).map(function(l){ return l.id; });
+}
+function shopGroups(items){
   var by = Object.create(null);
-  (state.todos||[]).forEach(function(t){
-    if(!isShopTodo(t) || t.done) return;
-    var r = shopRayon(t.title);
-    (by[r.key] = by[r.key] || {rayon:r, items:[]}).items.push(t);
-  });
+  items.forEach(function(i){ if(i.done) return; var r = shopRayon(i.title); (by[r.key] = by[r.key] || {rayon:r, items:[]}).items.push(i); });
   return SHOP_RAYONS.concat([SHOP_OTHER]).filter(function(r){ return by[r.key]; }).map(function(r){
     return {key:'s:'+r.key, label:r.ico+' '+r.label, items:by[r.key].items.sort(function(a,b){ return a.title.localeCompare(b.title,'fr'); })};
   });
 }
-function clearBasket(){
-  var done = (state.todos||[]).filter(function(t){ return isShopTodo(t) && t.done; });
-  if(!done.length) return 0;
-  done.forEach(function(t){ markDeleted('todos', t.id); });
-  state.todos = state.todos.filter(function(t){ return !(isShopTodo(t) && t.done); });
-  persist();
-  return done.length;
+/* ---------- onglet Listes de courses ---------- */
+function shopRowHTML(i, withList){
+  var key = 'shopi:'+i.id, l = withList ? shopListById(i.listId) : null;
+  return '<div class="todo-row'+(i.done?' is-done':'')+'">'+
+    '<button class="todo-check" data-act="shop-toggle" data-id="'+i.id+'" aria-label="'+(i.done?'Remettre à acheter':'Dans le panier')+'" aria-pressed="'+(!!i.done)+'">'+(i.done?icon('check'):'')+'</button>'+
+    '<span class="todo-main"><span class="todo-title">'+escapeHtml(i.title)+'</span>'+
+      (l ? '<span class="todo-meta"><span class="todo-chip todo-list-chip">'+escapeHtml(l.emoji+' '+l.name)+'</span></span>' : '')+'</span>'+
+    '<span></span>'+
+    '<button class="icon-btn'+(armed.has(key)?' danger-armed':'')+'" data-act="shop-item-del" data-id="'+i.id+'" aria-label="Retirer l’article">'+(armed.has(key)?'Confirmer':icon('trash'))+'</button>'+
+  '</div>';
+}
+function shopGroupsHTML(groups){
+  var fold = state.shopFold || (state.shopFold = {});
+  return groups.map(function(g){
+    var folded = !!fold[g.key];
+    return '<div class="card todo-group'+(folded?' is-folded':'')+'">'+
+      '<button class="todo-group-head" data-act="shop-fold" data-key="'+escapeHtml(g.key)+'" aria-expanded="'+(!folded)+'">'+
+        '<span class="todo-group-name">'+escapeHtml(g.label)+'</span><span class="todo-group-count">'+g.items.length+'</span>'+
+        '<span class="rec-group-chev" aria-hidden="true">'+(folded?'▸':'▾')+'</span></button>'+
+      (folded ? '' : g.items.map(function(i){ return shopRowHTML(i, g.withList); }).join(''))+
+    '</div>';
+  }).join('');
+}
+function shopBasketHTML(done, scope, withList){
+  if(!done.length) return '';
+  var bk = 'shop-clear:'+scope;
+  return '<div class="card todo-group todo-done shop-basket">'+
+    '<div class="todo-group-head"><span class="todo-group-name">🧺 Dans le panier</span><span class="todo-group-count">'+done.length+'</span><span></span></div>'+
+    done.map(function(i){ return shopRowHTML(i, withList); }).join('')+
+    '<div class="todo-done-foot shop-basket-foot">'+(scope!=='store' ? '<button class="btn btn-ghost btn-sm" data-act="shop-restock" data-id="'+scope+'">Tout remettre à acheter</button>' : '')+
+      '<button class="btn btn-ghost btn-sm'+(armed.has(bk)?' danger-armed':'')+'" data-act="shop-clear" data-scope="'+scope+'">'+(armed.has(bk)?'Confirmer : vider le panier':'Vider le panier')+'</button></div>'+
+  '</div>';
+}
+function shopOfflineHTML(){
+  return syncConfigured() && (sync.status==='offline' || !navigator.onLine) ? '<p class="small shop-offline">📶 Pas de réseau : tes coches sont gardées sur ce téléphone et partiront toutes seules au retour du réseau.</p>' : '';
+}
+function shopAddFormHTML(listId, placeholder){
+  return '<form class="card todo-add" id="shop-add-form" data-list="'+listId+'">'+
+    '<div class="todo-add-line"><input id="shop-item-title" name="title" maxlength="400" autocomplete="off" placeholder="'+placeholder+'" aria-label="'+placeholder+'">'+
+    '<button type="submit" class="btn btn-primary">Ajouter</button></div>'+
+    '<p class="faint small todo-hint">Il se range tout seul dans son rayon. Plusieurs à la fois : sépare-les par des virgules.</p></form>';
+}
+function emojiPickerHTML(name, current){
+  return '<div class="shop-emojis" role="radiogroup" aria-label="Emoji">'+SHOP_EMOJIS.map(function(e){
+    return '<label class="shop-emoji"><input type="radio" name="'+name+'" value="'+e+'"'+(e===current?' checked':'')+'><span>'+e+'</span></label>';
+  }).join('')+'</div>';
+}
+function renderShoppingPage(){
+  var c = document.getElementById('content'), open = state.shopOpen, html = '';
+  if(open==='store'){
+    var ids = storeListIds(), off = state.shopStoreOff || [];
+    var items = (state.shopItems||[]).filter(function(i){ return ids.indexOf(i.listId)!==-1; });
+    var pending = items.filter(function(i){ return !i.done; });
+    html += '<div class="shop-nav"><button class="btn btn-ghost btn-sm" data-act="shop-open" data-id="">‹ Toutes les listes</button><span class="faint small">'+pending.length+' article'+(pending.length>1?'s':'')+' · '+ids.length+' liste'+(ids.length>1?'s':'')+'</span></div>';
+    html += '<div class="card shop-include"><span class="faint small">Listes incluses :</span> '+(state.shopLists||[]).map(function(l){
+      var on = off.indexOf(l.id)===-1;
+      return '<button class="todo-chip shop-inc'+(on?' on':'')+'" data-act="shop-store-toggle" data-id="'+l.id+'" aria-pressed="'+on+'">'+escapeHtml(l.emoji+' '+l.name)+(on?' ✓':'')+'</button>';
+    }).join(' ')+'</div>';
+    html += shopOfflineHTML();
+    var groups = shopGroups(items); groups.forEach(function(g){ g.withList = true; });
+    html += groups.length ? shopGroupsHTML(groups) : '<div class="card card-pad empty">'+(items.length ? 'Tout est dans le panier 🎉' : 'Rien à acheter dans les listes incluses.')+'</div>';
+    html += shopBasketHTML(items.filter(function(i){ return i.done; }), 'store', true);
+    c.innerHTML = html;
+    return;
+  }
+  var list = open ? shopListById(open) : null;
+  if(list){
+    var st = shopStats(list.id), its = shopItemsOf(list.id);
+    html += '<div class="shop-nav"><button class="btn btn-ghost btn-sm" data-act="shop-open" data-id="">‹ Toutes les listes</button>'+
+      '<button class="btn btn-ghost btn-sm" data-act="shop-edit" aria-expanded="'+(!!state.shopEdit)+'">✏️ Modifier</button></div>';
+    if(state.shopEdit){
+      var dk = 'shop-del:'+list.id;
+      html += '<form class="card form-card" id="shop-edit-form" data-id="'+list.id+'"><h3>Modifier la liste</h3>'+
+        '<div class="field"><label for="se-name">Nom</label><input id="se-name" name="name" maxlength="60" required value="'+escapeHtml(list.name)+'"></div>'+
+        emojiPickerHTML('emoji', list.emoji)+
+        '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>'+
+        '<button type="button" class="btn btn-ghost btn-sm" data-act="shop-dup" data-id="'+list.id+'">Dupliquer</button>'+
+        '<button type="button" class="btn btn-ghost btn-sm'+(armed.has(dk)?' danger-armed':'')+'" data-act="shop-list-del" data-id="'+list.id+'">'+(armed.has(dk)?'Confirmer la suppression':'Supprimer la liste')+'</button></div></form>';
+    }
+    html += '<div class="card shop-head"><span class="shop-head-ico">'+list.emoji+'</span><span><strong>'+escapeHtml(list.name)+'</strong><span class="faint small">'+
+      st.total+' article'+(st.total>1?'s':'')+(st.done ? ' · '+st.done+' dans le panier' : '')+'</span></span></div>';
+    html += shopAddFormHTML(list.id, 'Ajouter un article…');
+    html += shopOfflineHTML();
+    var lg = shopGroups(its);
+    html += lg.length ? shopGroupsHTML(lg) : '<div class="card card-pad empty">'+(st.done ? 'Tout est dans le panier 🎉' : 'Liste vide. Ajoute un article ci-dessus.')+'</div>';
+    html += shopBasketHTML(its.filter(function(i){ return i.done; }), list.id, false);
+    c.innerHTML = html;
+    if(state.shopFocus){ state.shopFocus = false; var fi = document.getElementById('shop-item-title'); if(fi) fi.focus(); }
+    return;
+  }
+  state.shopOpen = null;
+  var lists = (state.shopLists||[]).slice(), total = shopPendingCount();
+  html += '<div class="page-head"><div><p class="muted">Une liste par occasion. Touche une liste pour l’ouvrir.</p></div></div>';
+  if(lists.length && total) html += '<button class="btn btn-primary shop-store-btn" data-act="shop-open" data-id="store">🧺 Mode magasin · tout acheter d’un coup ('+total+' article'+(total>1?'s':'')+')</button>';
+  html += lists.map(function(l){
+    var st = shopStats(l.id), pct = st.total ? Math.round(st.done/st.total*100) : 0;
+    return '<button class="card shop-card" data-act="shop-open" data-id="'+l.id+'"><span class="shop-card-ico">'+l.emoji+'</span>'+
+      '<span class="shop-card-main"><strong>'+escapeHtml(l.name)+'</strong><span class="faint small">'+(st.total ? st.total+' article'+(st.total>1?'s':'')+(st.done ? ' · '+st.done+' dans le panier'+(st.done===st.total?' ✓':'') : '') : 'Vide')+'</span>'+
+      '<span class="bar-track shop-bar"><span class="bar-fill" style="width:'+pct+'%"></span></span></span><span class="rec-group-chev shop-card-chev">›</span></button>';
+  }).join('');
+  html += '<form class="card shop-new" id="shop-new-form"><strong>Nouvelle liste</strong>'+
+    '<div class="todo-add-line"><input id="shop-new-name" name="name" maxlength="60" autocomplete="off" placeholder="Nom de la liste, ex. Raclette" aria-label="Nom de la nouvelle liste"><button type="submit" class="btn btn-primary">Créer</button></div>'+
+    emojiPickerHTML('emoji', lists.length ? '🍕' : '🛒')+
+    (lists.length ? '<div class="field shop-from"><label for="shop-from">Partir d’une liste existante</label><select id="shop-from" name="from"><option value="">Non, liste vide</option>'+
+      lists.map(function(l){ return '<option value="'+l.id+'">'+escapeHtml(l.emoji+' '+l.name)+'</option>'; }).join('')+'</select></div>' : '')+
+  '</form>';
+  c.innerHTML = html;
 }
 
 function renderTodosPage(){
   var c = document.getElementById('content');
-  var today = todayStr(), view = state.todoView==='list' || state.todoView==='shop' ? state.todoView : 'date', counts = todoCounts(today), shop = view==='shop';
+  var today = todayStr(), view = state.todoView==='list' ? 'list' : 'date', counts = todoCounts(today);
   var fold = state.todoFold || (state.todoFold = {});
-  var html = '<div class="page-head"><div><p class="muted">'+(shop ? 'Ta liste de courses, rangée par rayon. Coche ce qui est dans le panier.' : 'Tes tâches, par date ou par liste. Coche ce qui est fait.')+'</p></div></div>';
-  html += '<form class="card todo-add" id="todo-add-form" data-shop="'+(shop?'1':'')+'">'+
-    '<div class="todo-add-line"><input id="todo-title" name="title" maxlength="200" autocomplete="off" placeholder="'+(shop ? 'Ajouter un article…' : 'Nouvelle tâche…')+'" aria-label="'+(shop ? 'Ajouter un article' : 'Nouvelle tâche')+'">'+
+  var html = '<div class="page-head"><div><p class="muted">Tes tâches, par date ou par liste. Coche ce qui est fait.</p></div></div>';
+  html += '<form class="card todo-add" id="todo-add-form">'+
+    '<div class="todo-add-line"><input id="todo-title" name="title" maxlength="200" autocomplete="off" placeholder="Nouvelle tâche…" aria-label="Nouvelle tâche">'+
     '<button type="submit" class="btn btn-primary">Ajouter</button></div>'+
-    (shop ? '<p class="faint small todo-hint">Il se range tout seul dans son rayon. Tu peux en écrire plusieurs à la fois, séparés par des virgules.</p>' :
-    '<p class="faint small todo-hint">Astuce : « #courses » la range dans une liste, « ! » la rend prioritaire, « demain » lui donne une date.</p>'+
+    '<p class="faint small todo-hint">Astuce : « #perso » la range dans une liste, « ! » la rend prioritaire, « demain » lui donne une date. « #courses » l’envoie dans ta liste de courses.</p>'+
     '<button type="button" class="btn btn-ghost btn-sm" data-act="todo-options" aria-expanded="'+(!!state.todoOptions)+'">'+(state.todoOptions ? 'Moins d’options' : 'Plus d’options')+'</button>'+
-    (state.todoOptions ? '<div class="todo-options">'+todoFieldsHTML('ta')+'</div>' : ''))+
+    (state.todoOptions ? '<div class="todo-options">'+todoFieldsHTML('ta')+'</div>' : '')+
   '</form>';
   html += '<div class="todo-toolbar"><div class="todo-views" role="group" aria-label="Affichage">'+
-    [['date','Par date'],['list','Par liste'],['shop','🛒 Courses']].map(function(o){ var on = view===o[0];
+    [['date','Par date'],['list','Par liste']].map(function(o){ var on = view===o[0];
       return '<button class="btn btn-sm '+(on?'btn-primary':'btn-ghost')+'" data-act="todo-view" data-view="'+o[0]+'"'+(on?' aria-current="true"':'')+'>'+o[1]+'</button>'; }).join('')+'</div>'+
-    '<span class="faint small">'+(shop ? counts.shop+' article'+(counts.shop>1?'s':'')+(counts.basket ? ' · '+counts.basket+' dans le panier' : '') :
-      counts.pending+' à faire'+(counts.overdue ? ' · <span class="todo-late">'+counts.overdue+' en retard</span>' : ''))+'</span></div>';
-  if(shop && syncConfigured() && (sync.status==='offline' || !navigator.onLine)) html += '<p class="small shop-offline">📶 Pas de réseau : tes coches sont gardées sur ce téléphone et partiront toutes seules au retour du réseau.</p>';
-  var groups = shop ? shopGroups() : todoGroups(view, today);
-  if(!groups.length) html += '<div class="card card-pad empty">'+(shop ? (counts.basket ? 'Tout est dans le panier 🎉' : 'Liste de courses vide. Ajoute un article ci-dessus.') : (counts.done ? 'Tout est fait 🎉' : 'Aucune tâche. Écris-en une ci-dessus.'))+'</div>';
+    '<span class="faint small">'+counts.pending+' à faire'+(counts.overdue ? ' · <span class="todo-late">'+counts.overdue+' en retard</span>' : '')+'</span></div>';
+  var groups = todoGroups(view, today);
+  if(!groups.length) html += '<div class="card card-pad empty">'+(counts.done ? 'Tout est fait 🎉' : 'Aucune tâche. Écris-en une ci-dessus.')+'</div>';
   groups.forEach(function(g){
     var folded = !!fold[g.key];
     html += '<div class="card todo-group'+(folded?' is-folded':'')+(g.section==='overdue'?' is-late':'')+'">'+
       '<button class="todo-group-head" data-act="todo-fold" data-key="'+escapeHtml(g.key)+'" aria-expanded="'+(!folded)+'">'+
         '<span class="todo-group-name">'+escapeHtml(g.label)+'</span><span class="todo-group-count">'+g.items.length+'</span>'+
         '<span class="rec-group-chev" aria-hidden="true">'+(folded?'▸':'▾')+'</span></button>'+
-      (folded ? '' : g.items.map(function(t){ return todoRowHTML(t, today, view==='date', shop); }).join(''))+
+      (folded ? '' : g.items.map(function(t){ return todoRowHTML(t, today, view==='date'); }).join(''))+
     '</div>';
   });
-  var done = (state.todos||[]).filter(function(t){ return t.done && (shop ? isShopTodo(t) : !isShopTodo(t)); }).sort(function(a,b){ return a.done<b.done?1:(a.done>b.done?-1:(b.updatedAt||0)-(a.updatedAt||0)); });
-  if(done.length && shop){
-    var bk = 'shop-clear';
-    html += '<div class="card todo-group todo-done shop-basket">'+
-      '<div class="todo-group-head"><span class="todo-group-name">🧺 Dans le panier</span><span class="todo-group-count">'+done.length+'</span><span></span></div>'+
-      done.map(function(t){ return todoRowHTML(t, today, false, true); }).join('')+
-      '<div class="todo-done-foot"><button class="btn btn-ghost btn-sm'+(armed.has(bk)?' danger-armed':'')+'" data-act="shop-clear">'+(armed.has(bk)?'Confirmer : vider le panier':'Vider le panier')+'</button></div>'+
-    '</div>';
-  } else if(done.length){
+  var done = (state.todos||[]).filter(function(t){ return t.done && !isShopTodo(t); }).sort(function(a,b){ return a.done<b.done?1:(a.done>b.done?-1:(b.updatedAt||0)-(a.updatedAt||0)); });
+  if(done.length){
     var open = !!state.todoDoneOpen, ck = 'todo-clear';
     html += '<div class="card todo-group todo-done'+(open?'':' is-folded')+'">'+
       '<button class="todo-group-head" data-act="todo-done-toggle" aria-expanded="'+open+'"><span class="todo-group-name">Faites</span><span class="todo-group-count">'+done.length+'</span>'+
@@ -3317,10 +3537,11 @@ var QUICK_ADD = {
   pops:['new-pop','Nouvelle Pop'],
   owed:['owed-add','Ajouter une avance'],
   todos:['todo-focus','Nouvelle tâche'],
+  shopping:['shop-new-list','Nouvelle liste'],
   loans:['loan-new','Nouveau crédit']
 };
 function pageTitle(p){
-  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', loans:'Crédits', owed:'Ce que je dois', todos:'To do list', pops:'Collection Pop', settings:'Réglages'}[p];
+  return {dashboard:'Vue d’ensemble', transactions:'Transactions', recurring:'Récurrent', accounts:'Comptes', loans:'Crédits', owed:'Ce que je dois', todos:'To do list', shopping:'Listes de courses', pops:'Collection Pop', settings:'Réglages'}[p];
 }
 /* ---------- menu burger ---------- */
 function menuOpen(){ return !document.getElementById('nav-menu').hidden; }
@@ -3387,6 +3608,7 @@ function renderPageShell(){
   else if(state.page==='loans') renderLoansPage();
   else if(state.page==='owed') renderOwedPage();
   else if(state.page==='todos') renderTodosPage();
+  else if(state.page==='shopping') renderShoppingPage();
   else if(state.page==='pops') renderPopsPage();
   else if(state.page==='settings') renderSettingsPage();
 }
@@ -5340,7 +5562,7 @@ function renderSettingsPage(){
     '</div>'+
     '<div class="card card-pad settings-section danger-zone">'+
       '<h3>Repartir de zéro</h3>'+
-      '<p class="lead">Efface tes finances sur tous tes appareils : comptes, transactions, récurrences, crédits, ce que je dois et budget. La collection Pop, la to do list et les réglages restent. Une sauvegarde complète est faite juste avant.</p>'+
+      '<p class="lead">Efface tes finances sur tous tes appareils : comptes, transactions, récurrences, crédits, ce que je dois et budget. La collection Pop, la to do list, les listes de courses et les réglages restent. Une sauvegarde complète est faite juste avant.</p>'+
       '<button class="btn btn-danger" data-act="reset-open">Tout remettre à zéro…</button>'+
     '</div>'+
     '<div class="card card-pad settings-section">'+
@@ -5506,11 +5728,13 @@ function mergeRemoteIntoState(remote){
   var de=mergeCollection(state.debts||[],tombs('debts'),remote.debts,rTomb.debts);
   var lo=mergeCollection(state.loans||[],tombs('loans'),remote.loans,rTomb.loans);
   var td=mergeCollection(state.todos||[],tombs('todos'),remote.todos,rTomb.todos);
-  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,pops:po.records,debts:de.records,loans:lo.records,todos:td.records,
-    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,pops:po.tombstones,debts:de.tombstones,loans:lo.tombstones,todos:td.tombstones},budget:mergeBudget(state.budget,remote.budget)});
+  var sl=mergeCollection(state.shopLists||[],tombs('shopLists'),remote.shopLists,rTomb.shopLists);
+  var si=mergeCollection(state.shopItems||[],tombs('shopItems'),remote.shopItems,rTomb.shopItems);
+  var merged=removeDeletedAccountLinks({accounts:a.records,transactions:t.records,recurring:r.records,pops:po.records,debts:de.records,loans:lo.records,todos:td.records,shopLists:sl.records,shopItems:si.records,
+    tombstones:{accounts:a.tombstones,transactions:t.tombstones,recurring:r.tombstones,pops:po.tombstones,debts:de.tombstones,loans:lo.tombstones,todos:td.tombstones,shopLists:sl.tombstones,shopItems:si.tombstones},budget:mergeBudget(state.budget,remote.budget)});
   merged=validatePayload(merged,true);
   state.accounts=merged.accounts;state.transactions=merged.transactions.sort(function(x,y){return x.date<y.date?1:(x.date>y.date?-1:0);});
-  state.recurring=merged.recurring;state.pops=merged.pops;state.debts=merged.debts;state.loans=merged.loans;state.todos=merged.todos;state.tombstones=merged.tombstones;state.budget=merged.budget;
+  state.recurring=merged.recurring;state.pops=merged.pops;state.debts=merged.debts;state.loans=merged.loans;state.todos=merged.todos;state.shopLists=merged.shopLists;state.shopItems=merged.shopItems;state.tombstones=merged.tombstones;state.budget=merged.budget;
 }
 
 /* Empreinte stable d'un jeu de données : sert à savoir si la fusion a changé
@@ -5533,6 +5757,8 @@ function signature(payload){
     collSig(payload.debts, tb.debts),
     collSig(payload.loans, tb.loans),
     collSig(payload.todos, tb.todos),
+    collSig(payload.shopLists, tb.shopLists),
+    collSig(payload.shopItems, tb.shopItems),
     bts, btar
   ].join('||');
 }
@@ -5594,7 +5820,8 @@ function loadUiPrefs(){
       if(typeof u.reportSeen==='string') state.reportSeen = u.reportSeen;
       state.funkodex = u.funkodex===true;
       if(['grid','licence','showcase'].indexOf(u.popView)!==-1) state.popView = u.popView;
-      if(u.todoView==='list' || u.todoView==='date' || u.todoView==='shop') state.todoView = u.todoView;
+      if(u.todoView==='list' || u.todoView==='date') state.todoView = u.todoView;
+      if(Array.isArray(u.shopStoreOff)) state.shopStoreOff = u.shopStoreOff.filter(function(k){ return typeof k==='string'; }).slice(0,200);
       if(u.popOpen && typeof u.popOpen==='object') state.popOpen = u.popOpen;
       if(u.funkodexInfo && typeof u.funkodexInfo==='object') state.funkodexInfo = u.funkodexInfo;
       if(Array.isArray(u.dupIgnored)) state.dupIgnored = u.dupIgnored.filter(function(k){ return typeof k==='string'; }).slice(-200);
@@ -5651,7 +5878,7 @@ function applyFestive(){
   }
 }
 function saveUiPrefs(){
-  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, dupIgnored:state.dupIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, todoView:state.todoView, popOpen:state.popOpen})); }catch(err){}
+  try{ localStorage.setItem(UI_KEY, JSON.stringify({recGroupBy:state.recGroupBy, theme:state.theme, popRelay:state.popRelay, page:state.page, festive:state.festive, subsIgnored:state.subsIgnored, dupIgnored:state.dupIgnored, payDay:state.payDay, payDismissed:state.payDismissed, reportSeen:state.reportSeen, funkodex:state.funkodex, funkodexInfo:state.funkodexInfo, popView:state.popView, todoView:state.todoView, shopStoreOff:state.shopStoreOff, popOpen:state.popOpen})); }catch(err){}
 }
 
 /* ---------- appels à l'API GitHub ----------
@@ -6174,6 +6401,8 @@ function importDataFromFile(file){
         pops: Array.isArray(data.pops) ? data.pops : [],
         debts: Array.isArray(data.debts) ? data.debts : [],
         todos: Array.isArray(data.todos) ? data.todos : [],
+        shopLists: Array.isArray(data.shopLists) ? data.shopLists : [],
+        shopItems: Array.isArray(data.shopItems) ? data.shopItems : [],
         loans: Array.isArray(data.loans) ? data.loans : [],
         budget: (data.budget && typeof data.budget==='object') ? data.budget : {targets:{}},
         tombstones: (data.tombstones && typeof data.tombstones==='object') ? data.tombstones : null
@@ -6200,7 +6429,7 @@ function applyPendingImport(){
      qui existait ici sans figurer dans le fichier — sans quoi la synchro
      rapatrierait depuis GitHub les lignes que l'import voulait justement
      remplacer. */
-  ['accounts','transactions','recurring','pops','debts','loans','todos'].forEach(function(kind){
+  ['accounts','transactions','recurring','pops','debts','loans','todos','shopLists','shopItems'].forEach(function(kind){
     var importedIds = {};
     pendingImport[kind].forEach(function(r){ r.updatedAt = t; if(r.id) importedIds[r.id] = 1; });
     var graveyard = tombs(kind);
@@ -6219,6 +6448,8 @@ function applyPendingImport(){
   state.pops = pendingImport.pops;
   state.debts = pendingImport.debts || [];
   state.todos = pendingImport.todos || [];
+  state.shopLists = pendingImport.shopLists || [];
+  state.shopItems = pendingImport.shopItems || [];
   state.loans = pendingImport.loans || [];
   var previousCategories=Object.keys(state.budget.targets||{}).concat(Object.keys(state.budget.ts||{}));
   state.budget = pendingImport.budget;
@@ -6488,15 +6719,34 @@ function handleAction(btn, act){
     renderPageShell();
   }
   else if(act==='todo-focus'){ if(state.page!=='todos') navigateTo('todos'); var tt = document.getElementById('todo-title'); if(tt){ tt.focus(); if(tt.scrollIntoView) tt.scrollIntoView({block:'center'}); } }
-  else if(act==='todo-toggle'){ var tid = btn.getAttribute('data-id'), wasDone = ((state.todos||[]).find(function(x){ return x.id===tid; })||{}).done; if(toggleTodo(tid) && !wasDone) showToast(state.todoView==='shop' ? 'Dans le panier 🧺' : 'Tâche faite ✓'); renderTodosPage(); }
+  else if(act==='todo-toggle'){ var tid = btn.getAttribute('data-id'), wasDone = ((state.todos||[]).find(function(x){ return x.id===tid; })||{}).done; if(toggleTodo(tid) && !wasDone) showToast('Tâche faite ✓'); renderTodosPage(); }
   else if(act==='todo-prio'){ toggleTodoPrio(btn.getAttribute('data-id')); renderTodosPage(); }
   else if(act==='todo-edit'){ state.todoEdit = btn.getAttribute('data-id'); renderTodosPage(); }
   else if(act==='todo-edit-cancel'){ state.todoEdit = null; renderTodosPage(); }
   else if(act==='todo-options'){ state.todoOptions = !state.todoOptions; var keepTitle = (document.getElementById('todo-title')||{}).value||''; renderTodosPage(); var nt = document.getElementById('todo-title'); if(nt){ nt.value = keepTitle; } }
-  else if(act==='todo-view'){ var tv = btn.getAttribute('data-view'); state.todoView = tv==='list' || tv==='shop' ? tv : 'date'; state.todoEdit = null; saveUiPrefs(); renderTodosPage(); }
+  else if(act==='todo-view'){ state.todoView = btn.getAttribute('data-view')==='list' ? 'list' : 'date'; state.todoEdit = null; saveUiPrefs(); renderTodosPage(); }
+  else if(act==='shop-open'){ state.shopOpen = btn.getAttribute('data-id') || null; state.shopEdit = false; renderShoppingPage(); window.scrollTo(0,0); }
+  else if(act==='shop-new-list'){ if(state.page!=='shopping') navigateTo('shopping'); state.shopOpen = null; renderShoppingPage(); var nn = document.getElementById('shop-new-name'); if(nn){ nn.focus(); if(nn.scrollIntoView) nn.scrollIntoView({block:'center'}); } }
+  else if(act==='shop-toggle'){ var si = (state.shopItems||[]).find(function(x){ return x.id===btn.getAttribute('data-id'); }), wasIn = si && si.done; if(toggleShopItem(btn.getAttribute('data-id')) && !wasIn) showToast('Dans le panier 🧺'); renderShoppingPage(); }
+  else if(act==='shop-fold'){ var sk = btn.getAttribute('data-key'); state.shopFold = state.shopFold||{}; if(state.shopFold[sk]) delete state.shopFold[sk]; else state.shopFold[sk] = 1; renderShoppingPage(); }
+  else if(act==='shop-edit'){ state.shopEdit = !state.shopEdit; renderShoppingPage(); }
+  else if(act==='shop-store-toggle'){ var sid = btn.getAttribute('data-id'), offL = (state.shopStoreOff||[]).slice(), at = offL.indexOf(sid); if(at===-1) offL.push(sid); else offL.splice(at,1); state.shopStoreOff = offL; saveUiPrefs(); renderShoppingPage(); }
+  else if(act==='shop-restock'){ var nr = restockShopList(btn.getAttribute('data-id')); if(nr) showToast(nr+' article'+(nr>1?'s':'')+' remis à acheter.'); renderShoppingPage(); }
+  else if(act==='shop-dup'){ var src = shopListById(btn.getAttribute('data-id')); var dup = src && createShopList(src.name+' (copie)', src.emoji, src.id); if(dup){ state.shopOpen = dup.id; state.shopEdit = true; showToast('Liste dupliquée.'); } renderShoppingPage(); }
   else if(act==='shop-clear'){
-    if(armed.has('shop-clear')){ armed.delete('shop-clear'); var nb = clearBasket(); if(nb) showToast('Panier vidé : '+nb+' article'+(nb>1?'s':'')+'.'); renderTodosPage(); }
-    else { armed.add('shop-clear'); renderTodosPage(); setTimeout(function(){ if(armed.has('shop-clear')){ armed.delete('shop-clear'); if(state.page==='todos') renderTodosPage(); } }, 4000); }
+    var scope = btn.getAttribute('data-scope'), sck = 'shop-clear:'+scope;
+    if(armed.has(sck)){ armed.delete(sck); var nb = clearShopBasket(scope==='store' ? storeListIds() : [scope]); if(nb) showToast('Panier vidé : '+nb+' article'+(nb>1?'s':'')+'.'); renderShoppingPage(); }
+    else { armed.add(sck); renderShoppingPage(); setTimeout(function(){ if(armed.has(sck)){ armed.delete(sck); if(state.page==='shopping') renderShoppingPage(); } }, 4000); }
+  }
+  else if(act==='shop-item-del'){
+    var sdid = btn.getAttribute('data-id'), sdk = 'shopi:'+sdid;
+    if(armed.has(sdk)){ armed.delete(sdk); deleteShopItem(sdid); renderShoppingPage(); }
+    else { armed.add(sdk); renderShoppingPage(); setTimeout(function(){ if(armed.has(sdk)){ armed.delete(sdk); if(state.page==='shopping') renderShoppingPage(); } }, 4000); }
+  }
+  else if(act==='shop-list-del'){
+    var ldid = btn.getAttribute('data-id'), ldk = 'shop-del:'+ldid;
+    if(armed.has(ldk)){ armed.delete(ldk); var lname = (shopListById(ldid)||{}).name; if(deleteShopList(ldid)) showToast('Liste « '+lname+' » supprimée.'); state.shopOpen = null; state.shopEdit = false; renderShoppingPage(); }
+    else { armed.add(ldk); renderShoppingPage(); setTimeout(function(){ if(armed.has(ldk)){ armed.delete(ldk); if(state.page==='shopping') renderShoppingPage(); } }, 4000); }
   }
   else if(act==='todo-fold'){ var tk = btn.getAttribute('data-key'); state.todoFold = state.todoFold||{}; if(state.todoFold[tk]) delete state.todoFold[tk]; else state.todoFold[tk] = 1; renderTodosPage(); }
   else if(act==='todo-done-toggle'){ state.todoDoneOpen = !state.todoDoneOpen; renderTodosPage(); }
@@ -6700,19 +6950,40 @@ document.addEventListener('submit', function(e){
   }
   if(form.id==='todo-add-form'){
     e.preventDefault();
-    if(form.getAttribute('data-shop')==='1'){
-      var items = String(new FormData(form).get('title')||'').split(/[,;\n]+/), res = {added:0, already:0, back:0};
-      items.forEach(function(it){ var r = addShopItem(it); if(res[r]!==undefined) res[r]++; });
-      if(!res.added && !res.back && !res.already){ showToast('Écris d’abord l’article.', true); return; }
-      if(res.already && !res.added && !res.back) showToast(res.already>1 ? 'Déjà sur la liste.' : 'Déjà sur la liste.');
-      renderTodosPage(); var sa = document.getElementById('todo-title'); if(sa) sa.focus();
+    var tf = readTodoForm(form), quick = parseTodoInput(tf.title);
+    if(normalizeSearch(cleanTodoText(tf.list,40) || quick.list)==='courses' && quick.title){
+      var rs = addShopItem(quick.title);
+      showToast(rs==='already' ? 'Déjà sur ta liste de courses.' : 'Ajouté à ta liste de courses 🛒');
+      state.todoOptions = false; renderTodosPage(); var ag = document.getElementById('todo-title'); if(ag) ag.focus();
       return;
     }
-    var tf = readTodoForm(form), quick = parseTodoInput(tf.title);
     var data = {title:quick.title, list:cleanTodoText(tf.list,40) || quick.list, due:tf.due || quick.due, prio:tf.prio || quick.prio, repeat:tf.repeat, note:tf.note};
     if(!data.title){ showToast('Écris d’abord la tâche.', true); return; }
     if(data.repeat && !data.due) data.due = todayStr();
     if(createTodo(data)){ state.todoOptions = false; renderTodosPage(); var again = document.getElementById('todo-title'); if(again) again.focus(); }
+    return;
+  }
+  if(form.id==='shop-add-form'){
+    e.preventDefault();
+    var lid = form.getAttribute('data-list'), res = {added:0, already:0, back:0};
+    String(new FormData(form).get('title')||'').split(/[,;\n]+/).forEach(function(it){ var r = addShopListItem(lid, it); if(res[r]!==undefined) res[r]++; });
+    if(!res.added && !res.back && !res.already){ showToast('Écris d’abord l’article.', true); return; }
+    if(res.already && !res.added && !res.back) showToast('Déjà sur la liste.');
+    state.shopFocus = true; renderShoppingPage();
+    return;
+  }
+  if(form.id==='shop-new-form'){
+    e.preventDefault();
+    var nf = new FormData(form), nl = createShopList(nf.get('name'), String(nf.get('emoji')||''), String(nf.get('from')||''));
+    if(!nl){ showToast('Donne un nom à la liste.', true); return; }
+    state.shopOpen = nl.id; state.shopFocus = true; renderShoppingPage(); window.scrollTo(0,0);
+    return;
+  }
+  if(form.id==='shop-edit-form'){
+    e.preventDefault();
+    var ef2 = new FormData(form);
+    if(updateShopList(form.getAttribute('data-id'), ef2.get('name'), String(ef2.get('emoji')||''))){ state.shopEdit = false; showToast('Liste modifiée.'); }
+    renderShoppingPage();
     return;
   }
   if(form.id==='todo-edit-form'){
