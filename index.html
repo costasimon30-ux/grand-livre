@@ -328,17 +328,7 @@
   .unsorted-banner strong{display:block;}
   .content[data-page="dashboard"]>.unsorted-banner{grid-column:1/-1;margin-bottom:0;}
   /* reste à vivre */
-  .allow-card{grid-column:1/-1;padding:20px 24px;margin-bottom:16px;border-left:3px solid var(--forest);}
-  .allow-card.level-orange{border-left-color:var(--caramel);}
-  .allow-card.level-red{border-left-color:var(--clay);}
-  .content[data-page="dashboard"]>.allow-card,.content[data-page="dashboard"]>.subs-card{margin-bottom:0;}
-  .allow-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:8px 0 10px;}
-  .allow-big{font-size:30px;font-weight:800;line-height:1.1;}
-  .allow-sub{color:var(--ink-soft);}
-  .allow-note{margin:0;color:var(--ink-soft);font-size:12px;}
-  .allow-pace{display:flex;gap:8px;align-items:baseline;margin:8px 0 0;font-size:12px;}
-  .pace-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--forest);transform:translateY(1px);}
-  .pace-dot.orange{background:var(--caramel);} .pace-dot.red{background:var(--clay);}
+  .content[data-page="dashboard"]>.subs-card{margin-bottom:0;}
   .pay-banner{border-left-color:var(--forest);}
   /* navigation par mois */
   .tx-month-nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 12px;margin-bottom:10px;}
@@ -471,7 +461,6 @@
   .shop-include{padding:12px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
   .shop-inc{border:1px solid var(--line);cursor:pointer;opacity:.55;}
   .shop-inc.on{opacity:1;}
-  .shop-row-static{cursor:default;}
   .shop-subs{margin-bottom:14px;}
   .shop-subs-title{font:11px var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--ink-faint);margin:0 0 8px;}
   .shop-card-sub{padding:12px 16px;margin-bottom:10px;border-left:3px solid var(--caramel);}
@@ -1960,26 +1949,6 @@ function dailyAllowance(today){
     available:available/100, perDay:perDay, pace:pace, level:level,
     projected: pace===null ? null : Math.round(available - pace*100*days)/100};
 }
-function allowanceHTML(){
-  var x = dailyAllowance();
-  if(!x) return '';
-  var until = x.payday ? 'jusqu’à la paie du '+fmtDayShort(x.payday) : 'jusqu’au '+fmtDayShort(x.end)+' (fin du mois)';
-  var big = x.available<=0 ? '<span class="allow-big mono neg">0,00 €</span><span class="allow-sub">par jour : ton solde prévu est déjà à '+fmtMoney(x.available)+'</span>'
-    : '<span class="allow-big mono">'+fmtMoney(x.perDay)+'</span><span class="allow-sub">par jour '+escapeHtml(until)+' ('+x.days+' jour'+(x.days>1?'s':'')+')</span>';
-  var detail = 'Solde '+fmtMoney(x.balance)+(x.plannedCount ? ' · '+(x.planned<0?'−':'+')+fmtMoney(Math.abs(x.planned))+' déjà prévu'+(x.planned<0?'s':'')+' d’ici là' : '')+' · '+fmtMoney(Math.max(0,x.available))+' à répartir';
-  var paceLine = '';
-  if(x.pace!==null && x.available>0){
-    var words = {green:'Ton rythme est bon', orange:'Un peu au-dessus du rythme', red:'Au-dessus du rythme'}[x.level];
-    paceLine = '<p class="allow-pace"><span class="pace-dot '+x.level+'"></span>'+words+' : tu dépenses '+fmtMoney(x.pace)+' par jour en moyenne'+
-      (x.level!=='green' && x.projected!==null ? '. À ce rythme, tu finirais à '+fmtMoney(x.projected)+' le '+fmtDayShort(x.end).replace(/\.$/,'')+'.' : '.')+'</p>';
-  }
-  var payHint = !x.payday ? '<p class="allow-note" style="margin-top:6px;">Indique ton jour de paie dans Réglages pour compter jusqu’à la paie plutôt qu’à la fin du mois.</p>' : '';
-  return '<div class="card allow-card level-'+x.level+'">'+
-    '<div class="hero-label">Reste à vivre'+(x.account ? ' · '+escapeHtml(x.account.name) : ' · tous les comptes')+'</div>'+
-    '<div class="allow-main">'+big+'</div>'+
-    '<p class="allow-note">'+detail+'</p>'+paceLine+payHint+
-  '</div>';
-}
 /* Le jour de paie : celui des réglages, sinon le jour du dernier salaire
    saisi (catégorie contenant « salaire » ou « paie ») sur le compte suivi,
    depuis moins de deux mois. Le montant, lui, peut varier : seul le jour sert. */
@@ -2037,9 +2006,6 @@ function paydayBannerHTML(){
     '<span class="faint small">Ton salaire est arrivé ? Saisis son montant'+(r.lastAmount ? ' (le mois dernier : '+fmtMoney(r.lastAmount)+')' : '')+' pour que le reste à vivre reparte du bon solde.</span></div>'+
     '<div class="backup-actions"><button class="btn btn-primary btn-sm" data-act="enter-salary">Saisir mon salaire</button>'+
     '<button class="btn btn-ghost btn-sm" data-act="salary-later" data-date="'+r.date+'">Pas encore</button></div></div>';
-}
-function fmtDayShort(iso){
-  return firstOfMonth(dtf({weekday:'short',day:'numeric',month:'short'}).format(new Date(iso+'T00:00:00')));
 }
 
 /* ---------- bilan du mois ----------
