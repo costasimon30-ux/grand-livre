@@ -476,6 +476,13 @@
   .shop-inc{border:1px solid var(--line);cursor:pointer;opacity:.55;}
   .shop-inc.on{opacity:1;}
   .shop-row-static{cursor:default;}
+  .shop-subs{margin-bottom:14px;}
+  .shop-subs-title{font:11px var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--ink-faint);margin:0 0 8px;}
+  .shop-card-sub{padding:12px 16px;margin-bottom:10px;border-left:3px solid var(--caramel);}
+  .shop-card-sub .shop-card-ico{font-size:24px;}
+  .shop-sub-btn{width:100%;justify-content:center;}
+  .shop-sub-new{margin-bottom:0;}
+  .shop-all-note{margin:0 0 10px;}
   .shop-offline{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--bg-sunken);color:var(--ink-soft);}
   .todo-views{flex-wrap:wrap;}
   .owed-hero{padding:24px;margin-bottom:16px;}
@@ -1089,7 +1096,7 @@ function validatePayload(input, checkReferences){
     if(!text(t.title)||!t.title.trim()||t.title.length>300||(t.note!==undefined&&(!text(t.note)||t.note.length>2000))||(t.list!==undefined&&(!text(t.list)||t.list.length>60))) fail('tâche incorrecte.');
     if((t.due!==undefined&&!validDate(t.due))||(t.done!==undefined&&!validDate(t.done))||(t.prio!==undefined&&typeof t.prio!=='boolean')||(t.repeat!==undefined&&TODO_REPEATS.indexOf(t.repeat)===-1)) fail('tâche incorrecte.');
   });
-  data.shopLists.forEach(function(l){ if(!text(l.name)||!l.name.trim()||l.name.length>60||!text(l.emoji)||l.emoji.length>16) fail('liste de courses incorrecte.'); });
+  data.shopLists.forEach(function(l){ if(!text(l.name)||!l.name.trim()||l.name.length>60||!text(l.emoji)||l.emoji.length>16||(l.parentId!==undefined&&(!id(l.parentId)||l.parentId===l.id))) fail('liste de courses incorrecte.'); });
   data.shopItems.forEach(function(i){ if(!id(i.listId)||!text(i.title)||!i.title.trim()||i.title.length>300||(i.done!==undefined&&!validDate(i.done))) fail('article de courses incorrect.'); });
   data.debts.forEach(function(d){
     if(!['debt','repay'].includes(d.type)||!money(d.amount,true)||!validDate(d.date)||(d.label!==undefined&&!text(d.label))||(d.txId!==undefined&&!id(d.txId))) fail('ligne « ce que je dois » incorrecte.');
@@ -2111,7 +2118,7 @@ function siriSummary(today){
   if(unsorted) parts.push(unsorted+' dépense'+(unsorted>1?'s':'')+' à classer.');
   var tc = todoCounts(today), due = tc.today+tc.overdue;
   if(due) parts.push(due+' tâche'+(due>1?'s':'')+' pour aujourd’hui'+(tc.overdue ? ', dont '+tc.overdue+' en retard' : '')+'.');
-  var sp = shopPendingCount(), nLists = (state.shopLists||[]).filter(function(l){ return shopStats(l.id).pending; }).length;
+  var sp = shopPendingCount(), nLists = topShopLists().filter(function(l){ return shopStats(l.id).pending; }).length;
   if(sp) parts.push(sp+' article'+(sp>1?'s':'')+(nLists>1 ? ' sur tes listes de courses.' : ' sur ta liste de courses.'));
   data.taches = due; data.courses = sp;
   data.phrase = parts.join(' ');
@@ -2963,7 +2970,7 @@ function todoRowHTML(t, today, showList, shop){
 var SHOP_RAYONS = [
   {key:'fruits', label:'Fruits et légumes', ico:'🥕', words:['fruit','legume','pomme','poire','banane','orange','citron','fraise','framboise','myrtille','raisin','kiwi','ananas','mangue','peche','abricot','cerise','clementine','mandarine','melon','pasteque','tomate','salade','laitue','mache','roquette','carotte','oignon','ail','echalote','pomme de terre','patate','courgette','aubergine','poivron','concombre','champignon','avocat','epinard','brocoli','chou','chou fleur','haricot vert','poireau','persil','basilic','coriandre','ciboulette','menthe','radis','betterave','navet','celeri','potiron','courge','gingembre']},
   {key:'pain', label:'Boulangerie', ico:'🥖', words:['pain','baguette','brioche','croissant','viennoiserie','pain de mie','pain au chocolat','chocolatine','biscotte','wrap','tortilla']},
-  {key:'frais', label:'Frais', ico:'🧀', words:['lait','beurre','yaourt','yogourt','skyr','fromage blanc','fromage','emmental','gruyere','comte','camembert','brie','mozzarella','chevre','raclette','parmesan','creme fraiche','creme','oeuf','jambon','lardon','bacon','saucisson','saucisse','chorizo','charcuterie','poulet','dinde','viande','steak','boeuf','veau','porc','agneau','hache','escalope','cordon bleu','poisson','saumon','cabillaud','crevette','surimi','quiche','pate a pizza','pate feuilletee','pate brisee','pate fraiche','gnocchi','tofu','houmous','dessert','flan','mousse']},
+  {key:'frais', label:'Frais', ico:'🧀', words:['lait','beurre','yaourt','yogourt','skyr','fromage blanc','fromage','emmental','gruyere','comte','camembert','brie','mozzarella','chevre','raclette','parmesan','boursin','kiri','babybel','vache qui rit','saint moret','philadelphia','feta','mascarpone','ricotta','reblochon','roquefort','fromage rape','creme fraiche','creme','oeuf','jambon','lardon','bacon','saucisson','saucisse','chorizo','charcuterie','poulet','dinde','viande','steak','boeuf','veau','porc','agneau','hache','escalope','cordon bleu','poisson','saumon','cabillaud','crevette','surimi','quiche','pate a pizza','pate feuilletee','pate brisee','pate fraiche','gnocchi','tofu','houmous','dessert','flan','mousse']},
   {key:'surgeles', label:'Surgelés', ico:'🧊', words:['surgele','glace','glacon','frite','pizza','nugget','poisson pane','legumes surgeles']},
   {key:'sale', label:'Épicerie salée', ico:'🥫', words:['pate','pates','spaghetti','tagliatelle','coquillette','riz','semoule','quinoa','boulgour','lentille','pois chiche','haricot','conserve','thon','sardine','mais','sauce','sauce tomate','pesto','huile','vinaigre','sel','poivre','epice','curry','paprika','moutarde','ketchup','mayonnaise','soupe','bouillon','cornichon','olive','chips','crackers','aperitif','cacahuete','pistache','noix','amande','puree']},
   {key:'sucre', label:'Épicerie sucrée', ico:'🍫', words:['sucre','farine','levure','chocolat','cacao','cafe','the','tisane','infusion','cereale','muesli','flocon','avoine','confiture','miel','pate a tartiner','nutella','biscuit','gateau','madeleine','compote','bonbon','sirop d erable','lait concentre','creme dessert']},
@@ -3027,12 +3034,32 @@ function migrateShopTodos(){
   state.todos = state.todos.filter(function(t){ return !isShopTodo(t); });
   return true;
 }
-function createShopList(name, emoji, fromId){
+/* Sous-listes : un seul niveau (« Nouvel an » → « Feuilleté boursin »). Une
+   sous-liste dont la liste a disparu (supprimée sur un autre appareil)
+   redevient une liste principale. */
+function shopParentOf(l){ var p = l && l.parentId ? shopListById(l.parentId) : null; return p && !p.parentId ? p : null; }
+function topShopLists(){ return (state.shopLists||[]).filter(function(l){ return !shopParentOf(l); }); }
+function childShopLists(id){ return (state.shopLists||[]).filter(function(l){ return l.parentId===id && shopParentOf(l); }); }
+function shopTreeIds(id){ return [id].concat(childShopLists(id).map(function(l){ return l.id; })); }
+function copyShopItems(fromId, toId){
+  shopItemsOf(fromId).forEach(function(i){ state.shopItems.push(stamp({id:genId(), listId:toId, title:i.title, createdAt:new Date().toISOString()})); });
+}
+function createShopList(name, emoji, fromId, parentId){
   name = cleanTodoText(name, 60);
   if(!name) return null;
+  var parent = parentId ? shopListById(parentId) : null;
+  if(parentId && (!parent || shopParentOf(parent))) return null;
   var l = stamp({id:genId(), name:name, emoji:SHOP_EMOJIS.indexOf(emoji)!==-1 ? emoji : '🛒', createdAt:new Date().toISOString()});
+  if(parent) l.parentId = parent.id;
   state.shopLists.push(l);
-  if(fromId) shopItemsOf(fromId).forEach(function(i){ state.shopItems.push(stamp({id:genId(), listId:l.id, title:i.title, createdAt:new Date().toISOString()})); });
+  if(fromId && shopListById(fromId)){
+    copyShopItems(fromId, l.id);
+    /* une liste principale copiée emporte ses sous-listes */
+    if(!parent) childShopLists(fromId).forEach(function(ch){
+      var c2 = stamp({id:genId(), name:ch.name, emoji:ch.emoji, parentId:l.id, createdAt:new Date().toISOString()});
+      state.shopLists.push(c2); copyShopItems(ch.id, c2.id);
+    });
+  }
   return persist() ? l : null;
 }
 function updateShopList(id, name, emoji){
@@ -3046,10 +3073,11 @@ function updateShopList(id, name, emoji){
 }
 function deleteShopList(id){
   if(!shopListById(id)) return false;
-  shopItemsOf(id).forEach(function(i){ markDeleted('shopItems', i.id); });
-  state.shopItems = state.shopItems.filter(function(i){ return i.listId!==id; });
-  markDeleted('shopLists', id);
-  state.shopLists = state.shopLists.filter(function(l){ return l.id!==id; });
+  var ids = shopTreeIds(id);
+  state.shopItems.forEach(function(i){ if(ids.indexOf(i.listId)!==-1) markDeleted('shopItems', i.id); });
+  state.shopItems = state.shopItems.filter(function(i){ return ids.indexOf(i.listId)===-1; });
+  ids.forEach(function(x){ markDeleted('shopLists', x); });
+  state.shopLists = state.shopLists.filter(function(l){ return ids.indexOf(l.id)===-1; });
   return persist();
 }
 /* Ajoute un article ; déjà sur la liste : pas de doublon ; dans le panier : il revient. */
@@ -3090,19 +3118,22 @@ function clearShopBasket(listIds){
   return done.length;
 }
 function restockShopList(listId){
-  var n = 0;
-  shopItemsOf(listId).forEach(function(i){ if(i.done){ delete i.done; stamp(i); n++; } });
+  var n = 0, ids = shopTreeIds(listId);
+  (state.shopItems||[]).forEach(function(i){ if(i.done && ids.indexOf(i.listId)!==-1){ delete i.done; stamp(i); n++; } });
   if(n) persist();
   return n;
 }
+/* avec ses sous-listes */
 function shopStats(listId){
-  var items = shopItemsOf(listId), done = items.filter(function(i){ return i.done; }).length;
-  return {total:items.length, done:done, pending:items.length-done};
+  var ids = shopTreeIds(listId), items = (state.shopItems||[]).filter(function(i){ return ids.indexOf(i.listId)!==-1; });
+  var done = items.filter(function(i){ return i.done; }).length;
+  return {total:items.length, done:done, pending:items.length-done, subs:ids.length-1};
 }
 function shopPendingCount(){ return (state.shopItems||[]).filter(function(i){ return !i.done; }).length; }
 function storeListIds(){
-  var off = state.shopStoreOff || [];
-  return (state.shopLists||[]).filter(function(l){ return off.indexOf(l.id)===-1; }).map(function(l){ return l.id; });
+  var off = state.shopStoreOff || [], out = [];
+  topShopLists().forEach(function(l){ if(off.indexOf(l.id)===-1) out = out.concat(shopTreeIds(l.id)); });
+  return out;
 }
 function shopGroups(items){
   var by = Object.create(null);
@@ -3113,7 +3144,8 @@ function shopGroups(items){
 }
 /* ---------- onglet Listes de courses ---------- */
 function shopRowHTML(i, withList){
-  var key = 'shopi:'+i.id, l = withList ? shopListById(i.listId) : null;
+  /* withList : true (toujours l'étiquette) ou l'id de la liste affichée (étiquette des sous-listes seulement) */
+  var key = 'shopi:'+i.id, l = withList && withList!==i.listId ? shopListById(i.listId) : null;
   return '<div class="todo-row'+(i.done?' is-done':'')+'">'+
     '<button class="todo-check" data-act="shop-toggle" data-id="'+i.id+'" aria-label="'+(i.done?'Remettre à acheter':'Dans le panier')+'" aria-pressed="'+(!!i.done)+'">'+(i.done?icon('check'):'')+'</button>'+
     '<span class="todo-main"><span class="todo-title">'+escapeHtml(i.title)+'</span>'+
@@ -3158,14 +3190,29 @@ function emojiPickerHTML(name, current){
     return '<label class="shop-emoji"><input type="radio" name="'+name+'" value="'+e+'"'+(e===current?' checked':'')+'><span>'+e+'</span></label>';
   }).join('')+'</div>';
 }
+function shopCardHTML(l, small){
+  var st = shopStats(l.id), pct = st.total ? Math.round(st.done/st.total*100) : 0;
+  return '<button class="card shop-card'+(small?' shop-card-sub':'')+'" data-act="shop-open" data-id="'+l.id+'"><span class="shop-card-ico">'+l.emoji+'</span>'+
+    '<span class="shop-card-main"><strong>'+escapeHtml(l.name)+'</strong><span class="faint small">'+
+      (st.total ? st.total+' article'+(st.total>1?'s':'')+(st.done ? ' · '+st.done+' dans le panier'+(st.done===st.total?' ✓':'') : '') : 'Vide')+
+      (st.subs ? ' · '+st.subs+' sous-liste'+(st.subs>1?'s':'') : '')+'</span>'+
+    '<span class="bar-track shop-bar"><span class="bar-fill" style="width:'+pct+'%"></span></span></span><span class="rec-group-chev shop-card-chev">›</span></button>';
+}
+function shopFromSelectHTML(id, exclude){
+  var lists = (state.shopLists||[]).filter(function(l){ return l.id!==exclude; });
+  if(!lists.length) return '';
+  return '<div class="field shop-from"><label for="'+id+'">Partir d’une liste existante</label><select id="'+id+'" name="from"><option value="">Non, liste vide</option>'+
+    lists.map(function(l){ var p = shopParentOf(l); return '<option value="'+l.id+'">'+escapeHtml(l.emoji+' '+(p ? p.name+' › ' : '')+l.name)+'</option>'; }).join('')+'</select></div>';
+}
 function renderShoppingPage(){
   var c = document.getElementById('content'), open = state.shopOpen, html = '';
   if(open==='store'){
     var ids = storeListIds(), off = state.shopStoreOff || [];
     var items = (state.shopItems||[]).filter(function(i){ return ids.indexOf(i.listId)!==-1; });
     var pending = items.filter(function(i){ return !i.done; });
-    html += '<div class="shop-nav"><button class="btn btn-ghost btn-sm" data-act="shop-open" data-id="">‹ Toutes les listes</button><span class="faint small">'+pending.length+' article'+(pending.length>1?'s':'')+' · '+ids.length+' liste'+(ids.length>1?'s':'')+'</span></div>';
-    html += '<div class="card shop-include"><span class="faint small">Listes incluses :</span> '+(state.shopLists||[]).map(function(l){
+    var nTop = topShopLists().filter(function(l){ return off.indexOf(l.id)===-1; }).length;
+    html += '<div class="shop-nav"><button class="btn btn-ghost btn-sm" data-act="shop-open" data-id="">‹ Toutes les listes</button><span class="faint small">'+pending.length+' article'+(pending.length>1?'s':'')+' · '+nTop+' liste'+(nTop>1?'s':'')+'</span></div>';
+    html += '<div class="card shop-include"><span class="faint small">Listes incluses :</span> '+topShopLists().map(function(l){
       var on = off.indexOf(l.id)===-1;
       return '<button class="todo-chip shop-inc'+(on?' on':'')+'" data-act="shop-store-toggle" data-id="'+l.id+'" aria-pressed="'+on+'">'+escapeHtml(l.emoji+' '+l.name)+(on?' ✓':'')+'</button>';
     }).join(' ')+'</div>';
@@ -3178,44 +3225,52 @@ function renderShoppingPage(){
   }
   var list = open ? shopListById(open) : null;
   if(list){
-    var st = shopStats(list.id), its = shopItemsOf(list.id);
-    html += '<div class="shop-nav"><button class="btn btn-ghost btn-sm" data-act="shop-open" data-id="">‹ Toutes les listes</button>'+
+    var parent = shopParentOf(list), subs = parent ? [] : childShopLists(list.id);
+    var st = shopStats(list.id), tree = shopTreeIds(list.id), its = (state.shopItems||[]).filter(function(i){ return tree.indexOf(i.listId)!==-1; });
+    html += '<div class="shop-nav"><button class="btn btn-ghost btn-sm" data-act="shop-open" data-id="'+(parent ? parent.id : '')+'">‹ '+(parent ? escapeHtml(parent.emoji+' '+parent.name) : 'Toutes les listes')+'</button>'+
       '<button class="btn btn-ghost btn-sm" data-act="shop-edit" aria-expanded="'+(!!state.shopEdit)+'">✏️ Modifier</button></div>';
     if(state.shopEdit){
       var dk = 'shop-del:'+list.id;
-      html += '<form class="card form-card" id="shop-edit-form" data-id="'+list.id+'"><h3>Modifier la liste</h3>'+
+      html += '<form class="card form-card" id="shop-edit-form" data-id="'+list.id+'"><h3>Modifier la '+(parent?'sous-liste':'liste')+'</h3>'+
         '<div class="field"><label for="se-name">Nom</label><input id="se-name" name="name" maxlength="60" required value="'+escapeHtml(list.name)+'"></div>'+
         emojiPickerHTML('emoji', list.emoji)+
         '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>'+
         '<button type="button" class="btn btn-ghost btn-sm" data-act="shop-dup" data-id="'+list.id+'">Dupliquer</button>'+
-        '<button type="button" class="btn btn-ghost btn-sm'+(armed.has(dk)?' danger-armed':'')+'" data-act="shop-list-del" data-id="'+list.id+'">'+(armed.has(dk)?'Confirmer la suppression':'Supprimer la liste')+'</button></div></form>';
+        '<button type="button" class="btn btn-ghost btn-sm'+(armed.has(dk)?' danger-armed':'')+'" data-act="shop-list-del" data-id="'+list.id+'">'+(armed.has(dk)?(subs.length ? 'Confirmer : supprimer avec ses '+subs.length+' sous-liste'+(subs.length>1?'s':'') : 'Confirmer la suppression'):(parent?'Supprimer la sous-liste':'Supprimer la liste'))+'</button></div></form>';
     }
     html += '<div class="card shop-head"><span class="shop-head-ico">'+list.emoji+'</span><span><strong>'+escapeHtml(list.name)+'</strong><span class="faint small">'+
-      st.total+' article'+(st.total>1?'s':'')+(st.done ? ' · '+st.done+' dans le panier' : '')+'</span></span></div>';
-    html += shopAddFormHTML(list.id, 'Ajouter un article…');
+      st.total+' article'+(st.total>1?'s':'')+(st.done ? ' · '+st.done+' dans le panier' : '')+(subs.length ? ' · '+subs.length+' sous-liste'+(subs.length>1?'s':'') : '')+
+      (parent ? ' · dans '+escapeHtml(parent.name) : '')+'</span></span></div>';
+    if(!parent){
+      html += '<div class="shop-subs">'+(subs.length ? '<p class="shop-subs-title">Sous-listes</p>'+subs.map(function(l){ return shopCardHTML(l, true); }).join('') : '');
+      html += state.shopSubForm===list.id ?
+        '<form class="card shop-new shop-sub-new" id="shop-sub-form" data-parent="'+list.id+'"><strong>Nouvelle sous-liste dans « '+escapeHtml(list.name)+' »</strong>'+
+          '<div class="todo-add-line"><input id="shop-sub-name" name="name" maxlength="60" autocomplete="off" placeholder="Ex. Feuilleté boursin" aria-label="Nom de la sous-liste"><button type="submit" class="btn btn-primary">Créer</button></div>'+
+          emojiPickerHTML('emoji', '🧀')+shopFromSelectHTML('shop-sub-from', list.id)+
+          '<button type="button" class="btn btn-ghost btn-sm" data-act="shop-sub-form" data-id="">Annuler</button></form>'
+        : '<button class="btn btn-ghost btn-sm shop-sub-btn" data-act="shop-sub-form" data-id="'+list.id+'">＋ Sous-liste (une recette, un plat…)</button>';
+      html += '</div>';
+    }
+    html += shopAddFormHTML(list.id, subs.length ? 'Ajouter à « '+list.name+' »…' : 'Ajouter un article…');
     html += shopOfflineHTML();
-    var lg = shopGroups(its);
+    if(subs.length && its.some(function(i){ return !i.done; })) html += '<p class="faint small shop-all-note">Tout « '+escapeHtml(list.name)+' », sous-listes comprises, rangé par rayon :</p>';
+    var lg = shopGroups(its); lg.forEach(function(g){ g.withList = list.id; });
     html += lg.length ? shopGroupsHTML(lg) : '<div class="card card-pad empty">'+(st.done ? 'Tout est dans le panier 🎉' : 'Liste vide. Ajoute un article ci-dessus.')+'</div>';
-    html += shopBasketHTML(its.filter(function(i){ return i.done; }), list.id, false);
+    html += shopBasketHTML(its.filter(function(i){ return i.done; }), list.id, list.id);
     c.innerHTML = html;
-    if(state.shopFocus){ state.shopFocus = false; var fi = document.getElementById('shop-item-title'); if(fi) fi.focus(); }
+    if(state.shopSubForm===list.id){ var sn = document.getElementById('shop-sub-name'); if(sn){ sn.focus(); if(sn.scrollIntoView) sn.scrollIntoView({block:'center'}); } }
+    else if(state.shopFocus){ state.shopFocus = false; var fi = document.getElementById('shop-item-title'); if(fi) fi.focus(); }
     return;
   }
   state.shopOpen = null;
-  var lists = (state.shopLists||[]).slice(), total = shopPendingCount();
+  var lists = topShopLists(), total = shopPendingCount();
   html += '<div class="page-head"><div><p class="muted">Une liste par occasion. Touche une liste pour l’ouvrir.</p></div></div>';
   if(lists.length && total) html += '<button class="btn btn-primary shop-store-btn" data-act="shop-open" data-id="store">🧺 Mode magasin · tout acheter d’un coup ('+total+' article'+(total>1?'s':'')+')</button>';
-  html += lists.map(function(l){
-    var st = shopStats(l.id), pct = st.total ? Math.round(st.done/st.total*100) : 0;
-    return '<button class="card shop-card" data-act="shop-open" data-id="'+l.id+'"><span class="shop-card-ico">'+l.emoji+'</span>'+
-      '<span class="shop-card-main"><strong>'+escapeHtml(l.name)+'</strong><span class="faint small">'+(st.total ? st.total+' article'+(st.total>1?'s':'')+(st.done ? ' · '+st.done+' dans le panier'+(st.done===st.total?' ✓':'') : '') : 'Vide')+'</span>'+
-      '<span class="bar-track shop-bar"><span class="bar-fill" style="width:'+pct+'%"></span></span></span><span class="rec-group-chev shop-card-chev">›</span></button>';
-  }).join('');
+  html += lists.map(function(l){ return shopCardHTML(l); }).join('');
   html += '<form class="card shop-new" id="shop-new-form"><strong>Nouvelle liste</strong>'+
     '<div class="todo-add-line"><input id="shop-new-name" name="name" maxlength="60" autocomplete="off" placeholder="Nom de la liste, ex. Raclette" aria-label="Nom de la nouvelle liste"><button type="submit" class="btn btn-primary">Créer</button></div>'+
     emojiPickerHTML('emoji', lists.length ? '🍕' : '🛒')+
-    (lists.length ? '<div class="field shop-from"><label for="shop-from">Partir d’une liste existante</label><select id="shop-from" name="from"><option value="">Non, liste vide</option>'+
-      lists.map(function(l){ return '<option value="'+l.id+'">'+escapeHtml(l.emoji+' '+l.name)+'</option>'; }).join('')+'</select></div>' : '')+
+    shopFromSelectHTML('shop-from', '')+
   '</form>';
   c.innerHTML = html;
 }
@@ -6725,14 +6780,15 @@ function handleAction(btn, act){
   else if(act==='todo-edit-cancel'){ state.todoEdit = null; renderTodosPage(); }
   else if(act==='todo-options'){ state.todoOptions = !state.todoOptions; var keepTitle = (document.getElementById('todo-title')||{}).value||''; renderTodosPage(); var nt = document.getElementById('todo-title'); if(nt){ nt.value = keepTitle; } }
   else if(act==='todo-view'){ state.todoView = btn.getAttribute('data-view')==='list' ? 'list' : 'date'; state.todoEdit = null; saveUiPrefs(); renderTodosPage(); }
-  else if(act==='shop-open'){ state.shopOpen = btn.getAttribute('data-id') || null; state.shopEdit = false; renderShoppingPage(); window.scrollTo(0,0); }
+  else if(act==='shop-open'){ state.shopOpen = btn.getAttribute('data-id') || null; state.shopEdit = false; state.shopSubForm = null; renderShoppingPage(); window.scrollTo(0,0); }
   else if(act==='shop-new-list'){ if(state.page!=='shopping') navigateTo('shopping'); state.shopOpen = null; renderShoppingPage(); var nn = document.getElementById('shop-new-name'); if(nn){ nn.focus(); if(nn.scrollIntoView) nn.scrollIntoView({block:'center'}); } }
   else if(act==='shop-toggle'){ var si = (state.shopItems||[]).find(function(x){ return x.id===btn.getAttribute('data-id'); }), wasIn = si && si.done; if(toggleShopItem(btn.getAttribute('data-id')) && !wasIn) showToast('Dans le panier 🧺'); renderShoppingPage(); }
   else if(act==='shop-fold'){ var sk = btn.getAttribute('data-key'); state.shopFold = state.shopFold||{}; if(state.shopFold[sk]) delete state.shopFold[sk]; else state.shopFold[sk] = 1; renderShoppingPage(); }
+  else if(act==='shop-sub-form'){ state.shopSubForm = btn.getAttribute('data-id') || null; renderShoppingPage(); }
   else if(act==='shop-edit'){ state.shopEdit = !state.shopEdit; renderShoppingPage(); }
   else if(act==='shop-store-toggle'){ var sid = btn.getAttribute('data-id'), offL = (state.shopStoreOff||[]).slice(), at = offL.indexOf(sid); if(at===-1) offL.push(sid); else offL.splice(at,1); state.shopStoreOff = offL; saveUiPrefs(); renderShoppingPage(); }
   else if(act==='shop-restock'){ var nr = restockShopList(btn.getAttribute('data-id')); if(nr) showToast(nr+' article'+(nr>1?'s':'')+' remis à acheter.'); renderShoppingPage(); }
-  else if(act==='shop-dup'){ var src = shopListById(btn.getAttribute('data-id')); var dup = src && createShopList(src.name+' (copie)', src.emoji, src.id); if(dup){ state.shopOpen = dup.id; state.shopEdit = true; showToast('Liste dupliquée.'); } renderShoppingPage(); }
+  else if(act==='shop-dup'){ var src = shopListById(btn.getAttribute('data-id')); var dup = src && createShopList(src.name+' (copie)', src.emoji, src.id, shopParentOf(src) ? src.parentId : ''); if(dup){ state.shopOpen = dup.id; state.shopEdit = true; showToast('Liste dupliquée.'); } renderShoppingPage(); }
   else if(act==='shop-clear'){
     var scope = btn.getAttribute('data-scope'), sck = 'shop-clear:'+scope;
     if(armed.has(sck)){ armed.delete(sck); var nb = clearShopBasket(scope==='store' ? storeListIds() : [scope]); if(nb) showToast('Panier vidé : '+nb+' article'+(nb>1?'s':'')+'.'); renderShoppingPage(); }
@@ -6977,6 +7033,13 @@ document.addEventListener('submit', function(e){
     var nf = new FormData(form), nl = createShopList(nf.get('name'), String(nf.get('emoji')||''), String(nf.get('from')||''));
     if(!nl){ showToast('Donne un nom à la liste.', true); return; }
     state.shopOpen = nl.id; state.shopFocus = true; renderShoppingPage(); window.scrollTo(0,0);
+    return;
+  }
+  if(form.id==='shop-sub-form'){
+    e.preventDefault();
+    var sf = new FormData(form), sub = createShopList(sf.get('name'), String(sf.get('emoji')||''), String(sf.get('from')||''), form.getAttribute('data-parent'));
+    if(!sub){ showToast('Donne un nom à la sous-liste.', true); return; }
+    state.shopSubForm = null; state.shopOpen = sub.id; state.shopFocus = true; renderShoppingPage(); window.scrollTo(0,0);
     return;
   }
   if(form.id==='shop-edit-form'){
