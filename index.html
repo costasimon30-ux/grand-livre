@@ -472,6 +472,15 @@
   .shop-habits{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-4px 0 14px;}
   .shop-habit{border:1px solid var(--line);cursor:pointer;}
   .budget-card{padding:18px 20px;margin-bottom:16px;grid-column:1/-1;}
+  .csv-open{margin-bottom:14px;}
+  .csv-card{padding:18px 20px;margin-bottom:14px;}
+  .csv-rows{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin:8px 0 12px;}
+  .csv-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;}
+  .csv-row:last-child{border-bottom:0;}
+  .csv-row.is-off{opacity:.5;}
+  .csv-label{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;font-size:14px;}
+  .shop-ticket{padding:12px 0 4px;border-top:1px solid var(--line);}
+  .shop-ticket>strong{display:block;margin-bottom:8px;}
   .budget-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
   .budget-head h3{margin:0 0 6px;}
   .budget-card .budget-row{padding:10px 0;margin:0;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:stretch;gap:6px;grid-template-columns:none;}
@@ -2026,7 +2035,7 @@ function monthReport(mk){
     return {name:a.name, spent:spent/100, days:Object.keys(used).length, max:Math.round(usable*a.dailyLimit*100)/100, usable:usable};
   });
   return {mk:mk, income:income, expense:expense, saved:Math.round((income-expense)*100)/100, prevExpense:prev,
-    delta: prev>0 ? Math.round((expense-prev)/prev*100) : null, top:top, cards:cards,
+    delta: prev>0 ? Math.round((expense-prev)/prev*100) : null, top:top, cards:cards, budgets:budgetStatus(mk),
     count: state.transactions.filter(function(t){ return t.date.slice(0,7)===mk; }).length};
 }
 function monthReportHTML(mk, inline){
@@ -2046,6 +2055,8 @@ function monthReportHTML(mk, inline){
     (r.top.length ? '<div class="report-top">'+r.top.map(function(t){
       return '<div class="bar-row"><span class="faint bar-label">'+catIcon(t.cat)+escapeHtml(t.cat)+'</span><div class="bar-track"><div class="bar-fill" style="width:'+Math.max(4,Math.round(t.amount/maxTop*100))+'%;background:var(--clay)"></div></div><span class="amt mono">'+fmtMoney(t.amount)+'</span></div>';
     }).join('')+'</div>' : '')+
+    (r.budgets.length ? '<p class="report-card-line">🎯 Budgets : '+r.budgets.filter(function(b){ return b.level!=='over'; }).length+' tenu'+(r.budgets.filter(function(b){ return b.level!=='over'; }).length>1?'s':'')+' sur '+r.budgets.length+
+      r.budgets.filter(function(b){ return b.level==='over'; }).map(function(b){ return ' · '+escapeHtml(b.cat)+' dépassé de '+fmtMoney(-b.left); }).join('')+'.</p>' : '')+
     r.cards.map(function(c){
       return '<p class="report-card-line">'+escapeHtml(c.name)+' : '+fmtMoney(c.spent)+' dépensés sur '+c.days+' jour'+(c.days>1?'s':'')+', sur '+fmtMoney(c.max)+' possibles ('+c.usable+' jours utilisables).</p>';
     }).join('')+
@@ -2091,6 +2102,9 @@ function siriSummary(today){
   if(owedBalance()>0) parts.push('Tu dois '+speakMoney(owedBalance())+' à '+OWED_NAME+'.');
   var unsorted = unsortedCount();
   if(unsorted) parts.push(unsorted+' dépense'+(unsorted>1?'s':'')+' à classer.');
+  budgetStatus(today.slice(0,7)).filter(function(b){ return b.level!=='ok'; }).slice(0,3).forEach(function(b){
+    parts.push(b.level==='over' ? 'Budget '+b.cat+' dépassé de '+speakMoney(-b.left)+'.' : 'Budget '+b.cat+' à '+b.pct+' pour cent, il reste '+speakMoney(b.left)+'.');
+  });
   var tc = todoCounts(today), due = tc.today+tc.overdue;
   if(due) parts.push(due+' tâche'+(due>1?'s':'')+' pour aujourd’hui'+(tc.overdue ? ', dont '+tc.overdue+' en retard' : '')+'.');
   var sp = shopPendingCount(), nLists = topShopLists().filter(function(l){ return shopStats(l.id).pending; }).length;
@@ -3147,7 +3161,9 @@ function shopBasketHTML(done, scope, withList){
   return '<div class="card todo-group todo-done shop-basket">'+
     '<div class="todo-group-head"><span class="todo-group-name">🧺 Dans le panier</span><span class="todo-group-count">'+done.length+'</span><span></span></div>'+
     done.map(function(i){ return shopRowHTML(i, withList); }).join('')+
-    '<div class="todo-done-foot shop-basket-foot">'+(scope!=='store' ? '<button class="btn btn-ghost btn-sm" data-act="shop-restock" data-id="'+scope+'">Tout remettre à acheter</button>' : '')+
+    (state.shopTicket===scope ? shopTicketFormHTML(scope, scope==='store' ? 'mode magasin' : ((shopListById(scope)||{}).name||'')) : '')+
+    '<div class="todo-done-foot shop-basket-foot">'+(state.accounts.length && state.shopTicket!==scope ? '<button class="btn btn-primary btn-sm" data-act="shop-ticket" data-scope="'+scope+'">🧾 Enregistrer le ticket</button>' : '')+
+      (scope!=='store' ? '<button class="btn btn-ghost btn-sm" data-act="shop-restock" data-id="'+scope+'">Tout remettre à acheter</button>' : '')+
       '<button class="btn btn-ghost btn-sm'+(armed.has(bk)?' danger-armed':'')+'" data-act="shop-clear" data-scope="'+scope+'">'+(armed.has(bk)?'Confirmer : vider le panier':'Vider le panier')+'</button></div>'+
   '</div>';
 }
@@ -3394,6 +3410,181 @@ function shopHabitsHTML(listId){
   return '<div class="shop-habits"><span class="faint small">Habituels :</span> '+hab.map(function(t){
     return '<button class="todo-chip shop-habit" data-act="shop-habit" data-list="'+listId+'" data-title="'+escapeHtml(t)+'">＋ '+escapeHtml(t)+'</button>';
   }).join(' ')+'</div>';
+}
+
+/* ---------- import d'un relevé bancaire (CSV) ----------
+   Le fichier téléchargé depuis l'espace client (BoursoBank ou autre) est lu
+   sur l'appareil, jamais envoyé ailleurs. Les colonnes sont reconnues d'après
+   leur nom ; on montre un aperçu à cocher avant d'importer. Pas de doublon :
+   une ligne déjà importée garde le même identifiant, et une opération qui
+   ressemble à une saisie existante (même montant, à 3 jours près) est décochée. */
+function csvDelimiter(line){
+  var best = ';', n = -1;
+  [';', ',', '\t'].forEach(function(d){ var c = line.split(d).length; if(c>n){ n = c; best = d; } });
+  return best;
+}
+function parseCsvText(text){
+  text = String(text||'').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  var first = text.split('\n').find(function(l){ return l.trim(); }) || '', d = csvDelimiter(first);
+  var rows = [], row = [], cell = '', q = false;
+  for(var i=0;i<text.length;i++){
+    var ch = text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){ cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+    if(ch==='"' && cell==='') q = true;
+    else if(ch===d){ row.push(cell); cell = ''; }
+    else if(ch==='\n'){ row.push(cell); cell = ''; if(row.some(function(c){ return c.trim(); })) rows.push(row); row = []; }
+    else cell += ch;
+  }
+  row.push(cell); if(row.some(function(c){ return c.trim(); })) rows.push(row);
+  return rows;
+}
+function parseBankAmount(s){
+  s = String(s||'').replace(/[\s\u00a0\u202f€]/g,'').replace(/EUR$/i,'');
+  if(!s) return NaN;
+  var neg = /^\(.*\)$/.test(s) || /^-/.test(s) || /-$/.test(s);
+  s = s.replace(/[()+-]/g,'');
+  if(s.indexOf(',')!==-1 && s.indexOf('.')!==-1) s = s.lastIndexOf(',')>s.lastIndexOf('.') ? s.replace(/\./g,'').replace(',','.') : s.replace(/,/g,'');
+  else if(s.indexOf(',')!==-1) s = s.replace(',','.');
+  var n = Number(s);
+  return isFinite(n) ? (neg ? -n : n) : NaN;
+}
+function parseBankDate(s){
+  s = String(s||'').trim();
+  var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(m) return validDate(m[1]+'-'+m[2]+'-'+m[3]) ? m[1]+'-'+m[2]+'-'+m[3] : '';
+  m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
+  if(!m) return '';
+  var y = m[3].length===2 ? '20'+m[3] : m[3], iso = y+'-'+pad2(Number(m[2]))+'-'+pad2(Number(m[1]));
+  return validDate(iso) ? iso : '';
+}
+function bankColumns(header){
+  var h = header.map(function(x){ return normalizeSearch(x).replace(/[^a-z]/g,''); }), find = function(names){
+    for(var n=0;n<names.length;n++){ var i = h.indexOf(names[n]); if(i!==-1) return i; }
+    return -1;
+  };
+  return {
+    date:find(['dateop','dateoperation','datedoperation','datedeloperation','date','datecomptable','dateval','datevaleur','datedevaleur']),
+    label:find(['label','libelle','libelleoperation','libelledeloperation','description','detail','intitule','nature','operation']),
+    amount:find(['amount','montant','montanteur','montanteneuros','valeur']),
+    debit:find(['debit','debiteur','montantdebit']),
+    credit:find(['credit','crediteur','montantcredit']),
+    category:find(['category','categorie','categoryparent']),
+    balance:find(['accountbalance','solde','soldecompte'])
+  };
+}
+/* « CARTE 12/12/26 CARREFOUR CITY CB*1234 » → « Carrefour City » */
+function cleanBankLabel(s){
+  var t = String(s||'').replace(/\s+/g,' ').trim();
+  t = t.replace(/^(CARTE|CB|PAIEMENT CB|PAIEMENT PAR CARTE)\s+(X?\d{4}\s+)?(\d{2}\/\d{2}(\/\d{2,4})?\s+)?/i,'')
+       .replace(/\s+CB\*\s*\d{4}$/i,'').replace(/\s+\d{2}\/\d{2}(\/\d{2,4})?$/,'')
+       .replace(/^(PRLV SEPA|PRELEVEMENT|PRLV|VIR SEPA RECU|VIR INST|VIR SEPA|VIREMENT|VIR)\s+(DE\s+|A\s+)?/i,'')
+       .replace(/^\/(FRM|DE|TO)\s+/i,'').split(/\s+\/(MOTIF|REF|LIB|EID|RUM|ID)\b/i)[0];
+  t = t.trim() || String(s||'').trim();
+  if(t===t.toUpperCase()) t = t.toLowerCase().replace(/(^|[\s'’\/-])([a-zà-ÿ])/g, function(_, a, b){ return a+b.toUpperCase(); });
+  return t.slice(0,120);
+}
+function csvHash(str){ var h = 5381; for(var i=0;i<str.length;i++){ h = ((h<<5)+h+str.charCodeAt(i))|0; } return (h>>>0).toString(36); }
+function buildCsvImport(text, accountId){
+  var rows = parseCsvText(text);
+  if(rows.length<2) return {error:'Le fichier ne contient pas de lignes lisibles.'};
+  var hi = rows.findIndex(function(r){ var c = bankColumns(r); return c.date!==-1 && c.label!==-1 && (c.amount!==-1 || c.debit!==-1 || c.credit!==-1); });
+  if(hi===-1) return {error:'Je n’ai pas reconnu les colonnes (date, libellé, montant). Est-ce bien l’export CSV de ta banque ?'};
+  var col = bankColumns(rows[hi]), seen = Object.create(null), out = [], bankBalance = null;
+  var mine = state.transactions.filter(function(t){ return t.accountId===accountId; });
+  var lastMine = mine.reduce(function(m, t){ return t.date>m ? t.date : m; }, '');
+  var cats = allExpenseCategories(), catByKey = Object.create(null);
+  cats.forEach(function(c){ catByKey[normalizeSearch(c)] = c; });
+  rows.slice(hi+1).forEach(function(r){
+    var date = parseBankDate(r[col.date]), amount = col.amount!==-1 ? parseBankAmount(r[col.amount]) : NaN;
+    if(!isFinite(amount)){ var dv = parseBankAmount(r[col.debit]), cv = parseBankAmount(r[col.credit]); amount = (isFinite(cv) ? Math.abs(cv) : 0) - (isFinite(dv) ? Math.abs(dv) : 0); }
+    if(!date || !isFinite(amount) || !amount) return;
+    amount = Math.round(amount*100)/100;
+    if(col.balance!==-1 && bankBalance===null){ var b = parseBankAmount(r[col.balance]); if(isFinite(b)) bankBalance = {amount:b, date:date}; }
+    var raw = String(r[col.label]||'').trim(), label = cleanBankLabel(raw), type = amount<0 ? 'expense' : 'income';
+    var base = accountId+'|'+date+'|'+amount+'|'+normalizeSearch(raw), k = (seen[base] = (seen[base]||0)+1);
+    var id = 'imp_'+csvHash(base+'|'+k), already = state.transactions.some(function(t){ return t.id===id; }) || !!tombs('transactions')[id];
+    var bankCat = col.category!==-1 ? catByKey[normalizeSearch(r[col.category])] : null;
+    var category = type==='expense' ? (rememberedCategory(label) || bankCat || UNSORTED) : (/salaire|paie/i.test(raw) ? 'Salaire' : (bankCat || 'Autres revenus'));
+    var dup = !already && mine.some(function(t){ return t.type===type && cents(t.amount)===cents(Math.abs(amount)) && Math.abs(dayDiff(t.date, date))<=3; });
+    var old = !already && !dup && !!lastMine && date<addDays(lastMine, -3);
+    out.push({id:id, date:date, amount:Math.abs(amount), type:type, label:label, raw:raw, category:category, already:already, dup:dup, old:old, on:!already && !dup && !old});
+  });
+  if(!out.length) return {error:'Aucune opération lisible dans ce fichier.'};
+  out.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); });
+  return {rows:out, accountId:accountId, bankBalance:bankBalance, lastMine:lastMine};
+}
+function applyCsvImport(imp){
+  var n = 0;
+  imp.rows.forEach(function(r){
+    if(!r.on || r.already || state.transactions.some(function(t){ return t.id===r.id; })) return;
+    var t = {id:r.id, accountId:imp.accountId, type:r.type, amount:r.amount, date:r.date, category:r.category, note:r.label, createdAt:new Date().toISOString()};
+    if(r.type==='expense') t.merchant = r.label;
+    state.transactions.push(stamp(t)); n++;
+  });
+  if(n){ state.transactions.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); }); persist(); }
+  return n;
+}
+/* le texte du dernier fichier lu reste en mémoire (pas sur le disque), le temps de l'aperçu */
+var csvText = '';
+function readCsvFile(file){
+  if(file.size > 5*1024*1024){ state.csvImport = {accountId:state.csvImport.accountId, error:'Fichier trop gros (plus de 5 Mo).'}; renderTransactionsPage(); return; }
+  function read(enc){
+    var r = new FileReader();
+    r.onload = function(){
+      var t = String(r.result||'');
+      if(enc==='utf-8' && t.indexOf('\uFFFD')!==-1) return read('windows-1252');
+      csvText = t;
+      var acc = state.csvImport ? state.csvImport.accountId : (state.accounts[0]||{}).id, res = buildCsvImport(t, acc);
+      state.csvImport = res.error ? {accountId:acc, error:res.error} : res;
+      renderTransactionsPage();
+    };
+    r.onerror = function(){ state.csvImport = {accountId:(state.csvImport||{}).accountId, error:'Lecture du fichier impossible.'}; renderTransactionsPage(); };
+    r.readAsText(file, enc);
+  }
+  read('utf-8');
+}
+function csvImportHTML(){
+  var imp = state.csvImport;
+  if(!imp) return '';
+  var accOpts = state.accounts.map(function(a){ return '<option value="'+a.id+'"'+(a.id===imp.accountId?' selected':'')+'>'+escapeHtml(a.name)+'</option>'; }).join('');
+  var head = '<div class="card csv-card"><div class="budget-head"><h3>📥 Importer un relevé</h3><button class="icon-btn" data-act="csv-close" aria-label="Fermer">✕</button></div>'+
+    '<p class="faint small" style="margin:0 0 10px;">Télécharge le relevé au format CSV depuis ton espace client, puis choisis-le ici. Le fichier est lu sur ce téléphone et n’est envoyé nulle part.</p>'+
+    '<div class="field-grid"><div class="field"><label for="csv-account">Compte</label><select id="csv-account">'+accOpts+'</select></div>'+
+    '<div class="field"><label class="btn btn-ghost" style="cursor:pointer;margin-top:22px;">Choisir le fichier CSV<input type="file" id="csv-file" accept=".csv,text/csv,text/plain" style="display:none;"></label></div></div>';
+  if(imp.error) return head+'<p class="small" style="color:var(--clay);margin:6px 0 0;">'+escapeHtml(imp.error)+'</p></div>';
+  if(!imp.rows) return head+'</div>';
+  var on = imp.rows.filter(function(r){ return r.on; }), c = function(f){ return imp.rows.filter(f).length; };
+  var summary = imp.rows.length+' ligne'+(imp.rows.length>1?'s':'')+' · '+c(function(r){ return !r.already && !r.dup && !r.old; })+' nouvelle'+(c(function(r){ return !r.already && !r.dup && !r.old; })>1?'s':'')+
+    (c(function(r){ return r.dup; }) ? ' · '+c(function(r){ return r.dup; })+' doublon(s) possible(s)' : '')+
+    (c(function(r){ return r.old; }) ? ' · '+c(function(r){ return r.old; })+' plus ancienne(s) que tes saisies' : '')+
+    (c(function(r){ return r.already; }) ? ' · '+c(function(r){ return r.already; })+' déjà importée(s)' : '');
+  var acc = state.accounts.find(function(a){ return a.id===imp.accountId; });
+  var bal = imp.bankBalance ? '<p class="faint small">Solde selon la banque au '+fmtDate(imp.bankBalance.date)+' : '+fmtMoney(imp.bankBalance.amount)+' · dans l’app aujourd’hui : '+fmtMoney(acc ? accountBalance(acc) : 0)+'.</p>' : '';
+  return head+'<p class="small" style="margin:8px 0 4px;"><strong>'+summary+'</strong></p>'+
+    (c(function(r){ return r.old; }) ? '<p class="faint small" style="margin:0 0 6px;">Les opérations plus anciennes que ta dernière saisie sur ce compte sont décochées : les ajouter fausserait ton solde, qui part de ton solde de départ.</p>' : '')+bal+
+    '<div class="csv-rows">'+imp.rows.map(function(r, i){
+      var tag = r.already ? 'déjà importée' : (r.dup ? 'doublon ?' : (r.old ? 'ancienne' : ''));
+      return '<label class="csv-row'+(r.already?' is-off':'')+'"><input type="checkbox" data-csv-row="'+i+'"'+(r.on?' checked':'')+(r.already?' disabled':'')+'>'+
+        '<span class="faint small mono">'+fmtDate(r.date)+'</span><span class="csv-label">'+escapeHtml(r.label)+'<span class="faint small">'+escapeHtml(r.category)+(tag ? ' · '+tag : '')+'</span></span>'+
+        '<span class="amt mono '+(r.type==='income'?'pos':'neg')+'">'+(r.type==='income'?'+':'−')+fmtMoney(r.amount)+'</span></label>';
+    }).join('')+'</div>'+
+    '<div class="form-actions"><button class="btn btn-primary" data-act="csv-apply"'+(on.length?'':' disabled')+'>Importer '+on.length+' opération'+(on.length>1?'s':'')+'</button>'+
+    '<button class="btn btn-ghost" data-act="csv-close">Annuler</button></div></div>';
+}
+
+/* ---------- ticket de caisse ----------
+   À la fin des courses : le montant du ticket devient une dépense sur le
+   compte choisi, et le panier peut être vidé dans la foulée. */
+function shopTicketFormHTML(scope, label){
+  var main = applePayAccount(), cats = allExpenseCategories();
+  var defCat = cats.indexOf('Alimentation')!==-1 ? 'Alimentation' : (cats.indexOf('Courses')!==-1 ? 'Courses' : cats[0]);
+  return '<form class="shop-ticket" id="shop-ticket-form" data-scope="'+scope+'" data-label="'+escapeHtml(label)+'">'+
+    '<strong>🧾 Ticket de caisse</strong>'+
+    '<div class="field-grid"><div class="field"><label for="tk-amount">Montant (€)</label><input id="tk-amount" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required placeholder="0,00"></div>'+
+    '<div class="field"><label for="tk-account">Compte</label><select id="tk-account" name="accountId">'+state.accounts.map(function(a){ return '<option value="'+a.id+'"'+(main && a.id===main.id?' selected':'')+'>'+escapeHtml(a.name)+'</option>'; }).join('')+'</select></div></div>'+
+    '<div class="field"><label for="tk-cat">Catégorie</label><input id="tk-cat" name="category" list="dl-expense" value="'+escapeHtml(defCat)+'">'+categoryDatalists()+'</div>'+
+    '<label class="check-row"><input type="checkbox" name="clear" checked> Vider le panier ensuite</label>'+
+    '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Enregistrer la dépense</button><button type="button" class="btn btn-ghost btn-sm" data-act="shop-ticket" data-scope="">Annuler</button></div></form>';
 }
 
 /* ---------- rappels dans le Calendrier ----------
@@ -4164,6 +4355,7 @@ function renderTransactionsPage(){
   html += '<div id="tx-form-slot"></div>';
   html += '<div id="unsorted-banner"></div>';
   html += '<div id="dup-panel">'+duplicatesPanelHTML()+'</div>';
+  html += '<div id="csv-slot">'+(state.csvImport ? csvImportHTML() : '<button class="btn btn-ghost btn-sm csv-open" data-act="csv-open">📥 Importer un relevé bancaire (CSV)</button>')+'</div>';
   html += '<div class="filters card card-pad">'+
     '<select id="f-account"><option value="all">Tous les comptes</option>'+state.accounts.map(function(a){return '<option value="'+a.id+'"'+(state.txFilters.account===a.id?' selected':'')+'>'+escapeHtml(a.name)+'</option>';}).join('')+'</select>'+
     '<select id="f-type"><option value="all">Tous types</option><option value="income"'+(state.txFilters.type==='income'?' selected':'')+'>Revenus</option><option value="expense"'+(state.txFilters.type==='expense'?' selected':'')+'>Dépenses</option><option value="transfer"'+(state.txFilters.type==='transfer'?' selected':'')+'>Virements</option></select>'+
@@ -6862,6 +7054,10 @@ function handleAction(btn, act){
   else if(act==='shop-toggle'){ var si = (state.shopItems||[]).find(function(x){ return x.id===btn.getAttribute('data-id'); }), wasIn = si && si.done; if(toggleShopItem(btn.getAttribute('data-id')) && !wasIn){ recordShopBought(si.title); saveUiPrefs(); showToast('Dans le panier 🧺'); } renderShoppingPage(); }
   else if(act==='shop-fold'){ var sk = btn.getAttribute('data-key'); state.shopFold = state.shopFold||{}; if(state.shopFold[sk]) delete state.shopFold[sk]; else state.shopFold[sk] = 1; renderShoppingPage(); }
   else if(act==='shop-sub-form'){ state.shopSubForm = btn.getAttribute('data-id') || null; renderShoppingPage(); }
+  else if(act==='shop-ticket'){ state.shopTicket = btn.getAttribute('data-scope') || null; renderShoppingPage(); var ta = document.getElementById('tk-amount'); if(ta){ ta.focus(); if(ta.scrollIntoView) ta.scrollIntoView({block:'center'}); } }
+  else if(act==='csv-open'){ var defAcc = applePayAccount() || state.accounts[0]; if(!defAcc){ showToast('Ajoute d’abord un compte.', true); return; } state.csvImport = {accountId:defAcc.id}; csvText = ''; renderTransactionsPage(); }
+  else if(act==='csv-close'){ state.csvImport = null; csvText = ''; renderTransactionsPage(); }
+  else if(act==='csv-apply'){ var ni = state.csvImport && state.csvImport.rows ? applyCsvImport(state.csvImport) : 0; showToast(ni ? ni+' opération'+(ni>1?'s':'')+' importée'+(ni>1?'s':'')+'.' : 'Rien à importer.'); state.csvImport = null; csvText = ''; renderTransactionsPage(); }
   else if(act==='shop-share'){ shareShopList(btn.getAttribute('data-id')); }
   else if(act==='shop-habit'){ var hr = addShopListItem(btn.getAttribute('data-list'), btn.getAttribute('data-title')); if(hr==='added' || hr==='back') showToast('« '+btn.getAttribute('data-title')+' » ajouté.'); renderShoppingPage(); }
   else if(act==='budget-edit'){ state.budgetEdit = !state.budgetEdit; renderPageShell(); if(state.budgetEdit){ var bf = document.getElementById('budget-form'); if(bf && bf.scrollIntoView) bf.scrollIntoView({block:'start'}); } }
@@ -6954,6 +7150,24 @@ function handleAction(btn, act){
 }
 
 document.addEventListener('change', function(e){
+  if(e.target.id==='csv-file'){
+    var cf = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if(cf) readCsvFile(cf);
+    return;
+  }
+  if(e.target.id==='csv-account' && state.csvImport){
+    state.csvImport.accountId = e.target.value;
+    if(csvText){ var rb = buildCsvImport(csvText, e.target.value); state.csvImport = rb.error ? {accountId:e.target.value, error:rb.error} : rb; }
+    renderTransactionsPage(); return;
+  }
+  if(e.target.getAttribute && e.target.getAttribute('data-csv-row')!==null && state.csvImport && state.csvImport.rows){
+    var cr = state.csvImport.rows[Number(e.target.getAttribute('data-csv-row'))];
+    if(cr && !cr.already) cr.on = e.target.checked;
+    var ab = document.querySelector('[data-act="csv-apply"]'), non = state.csvImport.rows.filter(function(r){ return r.on; }).length;
+    if(ab){ ab.textContent = 'Importer '+non+' opération'+(non>1?'s':''); ab.disabled = !non; }
+    return;
+  }
   if(e.target.id==='import-file-input'){
     var f = e.target.files && e.target.files[0];
     importDataFromFile(f);
@@ -7121,6 +7335,20 @@ document.addEventListener('submit', function(e){
     Array.prototype.forEach.call(form.querySelectorAll('input[name^="b:"]'), function(inp){ if(setBudget(inp.name.slice(2), inp.value)) changed++; });
     if(changed) persist();
     state.budgetEdit = false; showToast(changed ? 'Budgets enregistrés.' : 'Aucun changement.'); renderPageShell();
+    return;
+  }
+  if(form.id==='shop-ticket-form'){
+    e.preventDefault();
+    var tkf = new FormData(form), tscope = form.getAttribute('data-scope'), tlabel = form.getAttribute('data-label');
+    var amt = Math.round(Number(String(tkf.get('amount')||'').replace(',','.'))*100)/100;
+    var tcat = String(tkf.get('category')||'').trim() || 'Alimentation';
+    if(!(amt>0)){ showToast('Indique le montant du ticket.', true); return; }
+    if(createTransaction({type:'expense', amount:amt, accountId:String(tkf.get('accountId')||''), category:tcat, date:todayStr(), note:'Courses'+(tlabel && normalizeSearch(tlabel)!=='courses' ? ' — '+tlabel : '')})){
+      var cleared = tkf.get('clear')==='on' ? clearShopBasket(tscope==='store' ? storeListIds() : shopTreeIds(tscope)) : 0;
+      showToast('Dépense de '+fmtMoney(amt)+' enregistrée'+(cleared ? ', panier vidé.' : '.'));
+      state.shopTicket = null;
+    }
+    renderShoppingPage();
     return;
   }
   if(form.id==='shop-sub-form'){
