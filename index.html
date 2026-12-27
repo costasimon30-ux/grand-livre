@@ -409,7 +409,6 @@
   .todo-star.on{color:var(--caramel);}
   .todo-edit{padding:12px 0;border-bottom:1px solid var(--line);}
   .todo-done-foot{display:flex;justify-content:flex-end;padding:10px 0 8px;}
-  .todo-banner{border-left-color:var(--forest);}
   .dup-card{padding:18px 20px;margin-bottom:14px;border-left:3px solid var(--caramel);}
   .dup-card h3{margin:0 0 4px;}
   .dup-pair{padding:10px 0;border-top:1px solid var(--line);}
@@ -746,6 +745,22 @@
   .rec-group-name{font:700 15px var(--sans);text-transform:none;letter-spacing:-.01em;}
   .sync-state{border-radius:16px;}
   .tx-month-nav .btn,.tx-month-nav .icon-btn{border-radius:14px;}
+
+  /* case « Aujourd'hui » */
+  .today-card{padding:18px 18px 8px;}
+  .today-card .section-label{margin:0 0 6px;}
+  .today-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+  .today-card .section-label+.today-row{border-top:0;}
+  .today-ico{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:14px;font-size:20px;background:var(--glass-strong);box-shadow:inset 0 0 0 1px var(--glass-line);}
+  .cat-ico.today-ico{width:44px;height:44px;border-radius:14px;font-size:20px;}
+  .today-main{display:flex;flex-direction:column;min-width:0;}
+  .today-main strong{font-size:15px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .today-main span{font-size:13px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .today-amt{font-weight:700;font-size:15px;white-space:nowrap;}
+  .today-chev{color:var(--ink-faint);font-size:20px;padding-right:4px;}
+  .today-more{display:block;width:100%;padding:10px 0 8px;border:0;border-top:1px solid var(--line);background:none;color:var(--accent);font:600 13px var(--sans);text-align:left;cursor:pointer;}
+  .today-empty{margin:4px 0 12px;color:var(--ink-soft);font-size:14px;}
+  .today-row:active{opacity:.6;}
 
   /* Plus */
   .more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px;}
@@ -2929,12 +2944,56 @@ function todoDueLabel(t, today){
   var d = dtf({weekday:'short', day:'numeric', month:'short'}).format(new Date(t.due+'T00:00:00'));
   return (k==='overdue' ? 'En retard · ' : '')+d;
 }
-function todoDashboardHTML(){
-  var c = todoCounts(), n = c.overdue + c.today;
-  if(!n) return '';
-  return '<div class="card unsorted-banner todo-banner"><div><strong>'+n+' tâche'+(n>1?'s':'')+' pour aujourd’hui'+(c.overdue ? ' (dont '+c.overdue+' en retard)' : '')+'</strong>'+
-    '<span class="faint small">'+c.pending+' tâche'+(c.pending>1?'s':'')+' à faire en tout.</span></div>'+
-    '<button class="btn btn-ghost btn-sm" data-act="nav" data-page="todos">Voir</button></div>';
+/* ---------- case « Aujourd'hui » de l'Accueil ----------
+   Les tâches du jour (et en retard), puis ce qui sera prélevé dans les
+   7 prochains jours : récurrences et mensualités de crédit. */
+var TODAY_HORIZON = 7, TODAY_MAX_DEBITS = 3;
+function relDayLabel(iso, today){
+  var d = Math.round((new Date(iso+'T12:00:00') - new Date(today+'T12:00:00'))/86400000);
+  if(d===0) return 'aujourd’hui';
+  if(d===1) return 'demain';
+  if(d>1 && d<7) return dtf({weekday:'long'}).format(new Date(iso+'T00:00:00'));
+  return dtf({weekday:'short', day:'numeric', month:'short'}).format(new Date(iso+'T00:00:00'));
+}
+function todayDebits(today){
+  today = today || todayStr();
+  var limit = addDays(today, TODAY_HORIZON), list = [];
+  upcomingOccurrences(50).forEach(function(x){
+    if(x.date<=limit) list.push({kind:'recurring', date:x.date, title:x.rule.note||x.rule.category, category:x.rule.category, amount:x.rule.amount, income:x.rule.type==='income'});
+  });
+  (state.loans||[]).forEach(function(loan){
+    var row = (loan.schedule||[]).find(function(r){ return r[0]>today && r[1]>0; });
+    if(row && row[0]<=limit) list.push({kind:'loan', date:row[0], title:loan.name, amount:row[1], income:false});
+  });
+  list.sort(function(a,b){ return a.date<b.date ? -1 : a.date>b.date ? 1 : 0; });
+  return list;
+}
+function todayCardHTML(today){
+  today = today || todayStr();
+  var rows = [], c = todoCounts(today), n = c.overdue + c.today;
+  if(n){
+    var first = n===1 ? (state.todos||[]).find(function(t){ return !t.done && !isShopTodo(t) && t.due && t.due<=today; }) : null;
+    rows.push('<button class="today-row" data-act="nav" data-page="todos">'+
+      '<span class="today-ico" aria-hidden="true">✅</span>'+
+      '<span class="today-main"><strong>'+n+' tâche'+(n>1?'s':'')+'</strong>'+
+      '<span>'+(first ? escapeHtml(first.title) : (c.overdue ? 'dont '+c.overdue+' en retard' : 'à faire aujourd’hui'))+'</span></span>'+
+      '<span class="today-chev" aria-hidden="true">›</span></button>');
+  }
+  var debits = todayDebits(today);
+  debits.slice(0, TODAY_MAX_DEBITS).forEach(function(d){
+    var day = relDayLabel(d.date, today);
+    rows.push('<button class="today-row" data-act="nav" data-page="'+(d.kind==='loan'?'loans':'recurring')+'">'+
+      (d.kind==='loan' ? '<span class="today-ico" aria-hidden="true">🏦</span>' : catIcon(d.category).replace('class="cat-ico"', 'class="cat-ico today-ico"'))+
+      '<span class="today-main"><strong>'+escapeHtml(d.title)+' · '+escapeHtml(day)+'</strong>'+
+      '<span>'+(d.kind==='loan' ? 'prochaine mensualité' : (d.income ? 'prochain versement' : 'prochain prélèvement'))+'</span></span>'+
+      '<span class="today-amt mono '+(d.income?'pos':'')+'">'+(d.income?'+':'−')+fmtMoney(d.amount)+'</span></button>');
+  });
+  if(debits.length>TODAY_MAX_DEBITS){
+    var more = debits.length-TODAY_MAX_DEBITS;
+    rows.push('<button class="today-more" data-act="nav" data-page="recurring">+ '+more+' autre'+(more>1?'s':'')+' d’ici '+TODAY_HORIZON+' jours</button>');
+  }
+  return '<section class="card today-card" aria-labelledby="today-title"><h3 class="section-label" id="today-title">Aujourd’hui</h3>'+
+    (rows.length ? rows.join('') : '<p class="today-empty">Rien à faire ni à payer dans les 7 prochains jours ✨</p>')+'</section>';
 }
 function todoFieldsHTML(prefix, t){
   t = t || {};
@@ -4006,6 +4065,7 @@ function renderDashboard(){
 
   html += dashboardReportHTML();
   html += limitAccounts().map(dailyLimitCardHTML).join('');
+  html += todayCardHTML();
   /* le reste à vivre n'est plus sur la vue d'ensemble : il sert au résumé Siri */
   html += '<div class="stat-row">'+
     '<div class="card stat-tile income"><div class="hero-label">Revenus ce mois-ci</div><div class="stat-value mono">+'+fmtMoney(income)+'</div></div>'+
@@ -4017,7 +4077,6 @@ function renderDashboard(){
   html += unsortedBannerHTML(false);
   html += duplicatesBannerHTML();
   html += paydayBannerHTML();
-  html += todoDashboardHTML();
   html += owedDashboardHTML();
   html += loansDashboardHTML();
   html += subscriptionsBannerHTML();

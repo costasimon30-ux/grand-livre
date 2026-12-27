@@ -755,7 +755,7 @@ test('to do list: quick entry, sections by date and by list, priority first',()=
  assert.deepEqual(g[1].items.map(t=>t.title),['Important','Aujourd’hui'],'priority first');
  assert.deepEqual(plain(c.todoGroups('list','2026-09-22')).map(x=>x.label),['Admin','Sans liste']);
  assert.deepEqual(plain(c.todoCounts('2026-09-22')),{overdue:1,today:2,pending:5,done:0});
- assert.match(c.todoDashboardHTML(),/tâches pour aujourd’hui/);
+ assert.match(c.todayCardHTML('2026-09-22'),/3 tâches<\/strong><span>dont 1 en retard/);
  assert.doesNotThrow(()=>c.validatePayload(plain(c.dataPayload()),true));
 });
 test('to do list: a repeating task leaves a done copy and moves to its next date; done tasks can be cleared',()=>{
@@ -981,4 +981,20 @@ test('shopping ticket becomes an expense; budgets in the Siri summary and the mo
  // ticket: createTransaction path used by the form
  assert.equal(c.createTransaction({type:'expense',amount:48.6,accountId:'a',category:'Alimentation',date:'2026-09-22',note:'Courses — Semaine'}),true);
  assert.equal(c.categorySpend('2026-09').Alimentation,48.6);
+});
+test('home « Aujourd’hui » card: today’s tasks, then debits of the next 7 days (recurring and loans)',()=>{
+ const c=setup();
+ c.state.accounts=[{id:'a',name:'Compte',type:'Compte courant',color:'#000',initialBalance:0,updatedAt:1}];
+ c.state.recurring=[rule({id:'r1',day:25,note:'Assurance fictive',category:'Assurances',amount:30}),rule({id:'r2',day:5,note:'Loyer',amount:700}),rule({id:'r3',type:'income',day:23,category:'Salaire',note:'Prime fictive',amount:50})];
+ c.state.loans=[{id:'l1',name:'Prêt test',principal:1000,schedule:[['2026-08-28',100,95,5,905],['2026-09-28',100,96,4,809],['2026-10-28',100,97,3,712]],updatedAt:1}];
+ const d=plain(c.todayDebits('2026-09-22'));
+ assert.deepEqual(d.map(x=>[x.kind,x.date,x.title]),[['recurring','2026-09-23','Prime fictive'],['recurring','2026-09-25','Assurance fictive'],['loan','2026-09-28','Prêt test']],'only the next 7 days, sorted');
+ assert.equal(c.relDayLabel('2026-09-23','2026-09-22'),'demain');
+ assert.equal(c.relDayLabel('2026-09-25','2026-09-22'),'vendredi');
+ const html=c.todayCardHTML('2026-09-22');
+ assert.match(html,/Prime fictive · demain/);assert.match(html,/\+/);assert.match(html,/Prêt test · lundi/);assert.match(html,/prochaine mensualité/);
+ assert.doesNotMatch(html,/Loyer/,'beyond 7 days');
+ assert.doesNotMatch(html,/tâche/,'no task row without tasks for today');
+ c.state.recurring=[];c.state.loans=[];
+ assert.match(c.todayCardHTML('2026-09-22'),/Rien à faire ni à payer/);
 });
