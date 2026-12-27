@@ -4043,7 +4043,6 @@ function renderDashboard(){
   var maxCat = catEntries.length ? catEntries[0][1] : 1;
 
   var recent = state.transactions.slice(0,6);
-  var upcoming = upcomingOccurrences(5);
 
   var html = '';
   var hero = heroBalance();
@@ -4089,19 +4088,6 @@ function renderDashboard(){
       return '<div class="bar-row"><span class="faint bar-label">'+catIcon(e[0])+escapeHtml(e[0])+'</span><div class="bar-track"><div class="bar-fill" style="width:'+pct+'%;background:var(--clay)"></div></div><span class="amt mono">'+fmtMoney(e[1])+'</span></div>';
     }).join('') : '<div class="empty">Aucune dépense ce mois-ci pour le moment.</div>')+
   '</div>';
-
-  if(upcoming.length){
-    html += '<div class="card panel"><h3>Prélèvements à venir</h3>'+
-      upcoming.map(function(x){
-        return '<div class="bar-row" style="grid-template-columns:90px 1fr auto;">'+
-          '<span class="faint mono small">'+fmtDate(x.date)+'</span>'+
-          '<span>'+escapeHtml(x.rule.note||x.rule.category)+'</span>'+
-          '<span class="amt mono '+(x.rule.type==='income'?'pos':'neg')+'">'+(x.rule.type==='income'?'+':'-')+fmtMoney(x.rule.amount)+'</span>'+
-        '</div>';
-      }).join('')+
-      '<p class="faint small" style="margin:10px 0 0;">Ces montants ne sont pas encore déduits de ton solde — ils le seront le jour de leur échéance.</p>'+
-    '</div>';
-  }
 
   html += '<div class="card panel"><h3>Transactions récentes</h3>'+
     (recent.length ? '<div class="table-wrap"><table><tbody>'+recent.map(function(tx){
